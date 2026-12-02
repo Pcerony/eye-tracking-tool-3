@@ -2241,7 +2241,7 @@ function activateCalibPoint(index) {
   });
 }
 
-async function recordIrisCalibrationSamples(point) {
+async function recordIrisCalibrationSamples(point, pointIndex) {
   const start = performance.now();
   const samples = [];
   let lastFrame = start;
@@ -2249,7 +2249,7 @@ async function recordIrisCalibrationSamples(point) {
     if (!isCalibrationScreenActive() || State.calibPoints[State.currentCalibIndex] !== point) return false;
     const frame = irisTracker.latest;
     if (frame && frame.now > lastFrame && frame.now >= start) {
-      samples.push({ features: frame.features, x: point.x, y: point.y });
+      samples.push({ features: frame.features, x: point.x, y: point.y, pointIndex });
       lastFrame = frame.now;
       if (samples.length === CALIBRATION_SAMPLES_PER_CONFIRM) {
         irisTracker.samples.push(...samples);
@@ -2274,7 +2274,7 @@ async function recordCalibrationPoint(index) {
 
   State.calibrationRecording = true;
   try {
-    if (!await recordIrisCalibrationSamples(point)) return;
+    if (!await recordIrisCalibrationSamples(point, index)) return;
     EL.calibStatusText.textContent = State.experimentMode === 'screen' ? '屏幕校准' : '校准进行中';
     if (!isCalibrationScreenActive() || State.calibPoints[index] !== point) return;
 
@@ -2552,7 +2552,7 @@ async function beginCalibrationScreen() {
     irisTracker.reset();
     EL.calibStatusText.textContent = screenMode ? '屏幕校准' : '校准进行中';
     buildCalibrationPoints();
-    EL.gazeCursor.classList.remove('hidden');
+    EL.gazeCursor.classList.add('hidden');
   } finally {
     State.calibrationScreenStarting = false;
   }

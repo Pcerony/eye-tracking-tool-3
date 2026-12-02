@@ -5,6 +5,17 @@
   const distance = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
   const dot = (a, b) => a.reduce((sum, value, i) => sum + value * b[i], 0);
   const eyeIds = [[33, 133, 159, 145, 468], [263, 362, 386, 374, 473]];
+  const featureCount = 7;
+
+  function softClamp(value, extent) {
+    if (!(Number.isFinite(extent) && extent > 0)) return value;
+    // Preserve in-viewport accuracy and smoothly saturate in the margins.
+    const margin = 0.15 * extent;
+    const compress = overshoot => margin * (1 - 1 / (1 + overshoot / margin));
+    if (value < 0) return -compress(-value);
+    if (value > extent) return extent + compress(value - extent);
+    return value;
+  }
 
   // MediaPipe's bundled detector returns pixel-scaled keypoints, including z.
   function extractFeatures(points, imageWidth = 1, imageHeight = 1) {
@@ -28,10 +39,10 @@
       const height = vertical(l, u);
       if (!(width > 0 && height / width >= 0.12)) return null;
       const relX = horizontal(p, o) / width;
-      return [i === 0 ? relX : 1 + relX, vertical(p, mid(o, n)) / iod, vertical(p, u) / height];
+      return [i === 0 ? relX : 1 + relX, vertical(p, mid(o, n)) / iod];
     });
     if (eyes.some(eye => !eye)) return null;
-    const [x, y, lidY] = eyes[0].map((value, i) => (value + eyes[1][i]) / 2);
+    const [x, y] = eyes[0].map((value, i) => (value + eyes[1][i]) / 2);
     const [nose, chin, forehead, cheekA, cheekB] = [1, 152, 10, 234, 454].map(get);
     const cheekCenter = mid(cheekA, cheekB);
     const faceHeight = vertical(chin, forehead);
@@ -39,17 +50,16 @@
     if (faceHeight <= 0 || cheekWidth <= 0) return null;
     const yaw = (horizontal(nose, cheekCenter) + (cheekB.z - cheekA.z) / 2) / cheekWidth;
     const pitch = vertical(nose, mid(forehead, chin)) / faceHeight;
-    const roll = Math.atan2(uy, ux);
-    return [1, x, y, lidY, yaw, pitch, roll, center.x / imageWidth, center.y / imageHeight,
-      iod / imageWidth, x * x, y * y, x * yaw, y * pitch];
+    const features = [1, x, y, yaw, pitch, center.x / imageWidth, center.y / imageHeight];
+    return features.every(Number.isFinite) ? features : null;
   }
 
   function train(samples, lambda) {
-    const size = 14;
+    const size = featureCount;
     const means = Array.from({ length: size }, (_, i) =>
       i ? samples.reduce((sum, s) => sum + s.features[i], 0) / samples.length : 0);
     const scales = means.map((mean, i) => i
-      ? Math.max(1e-12, Math.sqrt(samples.reduce((sum, s) => sum + (s.features[i] - mean) ** 2, 0) / samples.length))
+      ? Math.max(1e-4, Math.sqrt(samples.reduce((sum, s) => sum + (s.features[i] - mean) ** 2, 0) / samples.length))
       : 1);
     const standardize = features => means.map((mean, i) => (features[i] - mean) / scales[i]);
     const rows = Array.from({ length: size }, (_, i) =>
@@ -78,21 +88,38 @@
   }
 
   function fitRidge(samples) {
-    if (samples.length < 3 || samples.some(s => s.features?.length !== 14 ||
+    if (samples.length < 3 || samples.some(s => s.features?.length !== featureCount ||
       ![...s.features, s.x, s.y].every(Number.isFinite))) {
       throw new Error('Not enough valid iris calibration samples');
     }
-    const candidates = [0.01, 0.1, 1, 5];
+    const groups = new Map();
+    for (const sample of samples) {
+      const key = sample.pointIndex ?? `${sample.x},${sample.y}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(sample);
+    }
+    if (groups.size < 3) throw new Error('Not enough distinct iris calibration points');
+    const points = [...groups.values()];
+    const folds = points.map(heldOut => ({
+      heldOut,
+      training: points.filter(point => point !== heldOut).flat(),
+    }));
+    const candidates = [0.5, 2, 5, 15, 40, 100];
     let lambdaX, lambdaY, bestX = Infinity, bestY = Infinity;
     for (const lambda of candidates) {
       let lossX = 0, lossY = 0;
-      // Recompute normalization inside each fold, without the held-out sample.
-      samples.forEach((sample, i) => {
-        const predict = train(samples.filter((_, j) => i !== j), lambda);
-        const { x, y } = predict(sample.features);
-        lossX += (x - sample.x) ** 2;
-        lossY += (y - sample.y) ** 2;
-      });
+      // Fit normalization on training points only; give each held-out point equal weight.
+      for (const { heldOut, training } of folds) {
+        const predict = train(training, lambda);
+        let pointLossX = 0, pointLossY = 0;
+        for (const sample of heldOut) {
+          const { x, y } = predict(sample.features);
+          pointLossX += (x - sample.x) ** 2;
+          pointLossY += (y - sample.y) ** 2;
+        }
+        lossX += pointLossX / heldOut.length;
+        lossY += pointLossY / heldOut.length;
+      }
       if (lossX < bestX) { bestX = lossX; lambdaX = lambda; }
       if (lossY < bestY) { bestY = lossY; lambdaY = lambda; }
     }
@@ -111,7 +138,10 @@
     }
     return {
       lambdaX, lambdaY,
-      predict,
+      predict(features, width = root.innerWidth, height = root.innerHeight) {
+        const { x, y } = predict(features);
+        return { x: softClamp(x, width), y: softClamp(y, height) };
+      },
     };
   }
 
