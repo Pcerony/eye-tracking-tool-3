@@ -1093,6 +1093,7 @@ function renderExperimentSequencePreview(rounds = getActiveExperimentRounds()) {
 }
 
 function renderExperimentControls() {
+  renderImageGallery();
   const rounds = getActiveExperimentRounds();
   const current = getRoundIndex();
   const completed = getCompletedRounds();
@@ -2578,39 +2579,118 @@ function selectImage(id, mode = State.experimentMode) {
   State.selectedImageId = image.id;
   State.uploadedImageSrc = image.src;
   if (image.group !== 'external') updateExperimentRounds(image.id);
-  renderImageGallery();
 
   refreshCalibrationStatus();
   renderExperimentControls();
 }
 
+const galleryMoves = new WeakMap();
+
+function createImageThumb(image, isBuiltin) {
+  const item = document.createElement('div');
+  item.className = isBuiltin ? 'image-thumb builtin-image-thumb' : 'image-thumb';
+  item.dataset.imageId = image.id;
+  item.tabIndex = 0;
+  item.setAttribute('role', 'button');
+  item.addEventListener('click', () => selectImage(image.id));
+  item.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    selectImage(image.id);
+  });
+
+  const img = document.createElement('img');
+  img.src = image.src;
+  img.alt = image.name;
+
+  const name = document.createElement('span');
+  name.className = 'image-thumb-name';
+  name.textContent = `${image.name} · ${image.conditionLabel}`;
+  item.append(img, name);
+
+  if (isBuiltin) {
+    const overlay = document.createElement('span');
+    overlay.className = 'image-thumb-round';
+    overlay.setAttribute('aria-hidden', 'true');
+    const step = document.createElement('span');
+    step.className = 'image-thumb-step';
+    const mode = document.createElement('span');
+    mode.className = 'image-thumb-mode';
+    overlay.append(step, mode);
+    item.append(overlay);
+  }
+  return item;
+}
+
 function renderImageGallery() {
-  EL.imageGallery.innerHTML = '';
+  const gallery = EL.imageGallery;
+  const previous = Array.from(gallery.children);
+  const thumbs = new Map(previous.map(item => [item.dataset.imageId, item]));
+  const rounds = getActiveExperimentRounds();
+  const roundPositions = new Map(rounds.map((round, index) => [round.imageId, index]));
+  const completed = getCompletedRounds();
+  const images = [...State.uploadedImages].sort((a, b) =>
+    (roundPositions.get(a.id) ?? rounds.length) - (roundPositions.get(b.id) ?? rounds.length));
+  const items = images.map(image =>
+    thumbs.get(image.id) ?? createImageThumb(image, roundPositions.has(image.id)));
+  const orderChanged = previous.length !== items.length || items.some((item, i) => item !== previous[i]);
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const first = new Map();
 
-  State.uploadedImages.forEach((image, index) => {
-    const item = document.createElement('div');
-    item.className = `image-thumb builtin-image-thumb${image.id === State.selectedImageId ? ' selected' : ''}`;
-    item.tabIndex = 0;
-    item.setAttribute('role', 'button');
-    item.setAttribute('aria-pressed', String(image.id === State.selectedImageId));
-    item.setAttribute('aria-label', `选择图片 ${index + 1}: ${image.name}，${image.conditionLabel}`);
-    item.addEventListener('click', () => selectImage(image.id));
-    item.addEventListener('keydown', event => {
-      if (event.key !== 'Enter' && event.key !== ' ') return;
-      event.preventDefault();
-      selectImage(image.id);
+  if (orderChanged || reducedMotion) {
+    // Read the current visual positions before canceling an interrupted move.
+    if (!reducedMotion) previous.forEach(item => first.set(item, item.getBoundingClientRect()));
+    previous.forEach(item => {
+      galleryMoves.get(item)?.cancel();
+      galleryMoves.delete(item);
     });
+  }
 
-    const img = document.createElement('img');
-    img.src = image.src;
-    img.alt = image.name;
+  const focused = document.activeElement;
+  const current = new Set(items);
+  previous.forEach(item => {
+    if (!current.has(item)) item.remove();
+  });
+  items.forEach((item, index) => {
+    const image = images[index];
+    const selected = image.id === State.selectedImageId;
+    item.classList.toggle('selected', selected);
+    item.setAttribute('aria-pressed', String(selected));
+    item.setAttribute('aria-label', `选择图片 ${index + 1}: ${image.name}，${image.conditionLabel}`);
+    const roundIndex = roundPositions.get(image.id);
+    if (roundIndex !== undefined) {
+      const step = item.querySelector('.image-thumb-step');
+      const mode = item.querySelector('.image-thumb-mode');
+      const done = completed.has(roundIndex + 1);
+      const number = String(roundIndex + 1);
+      const modeText = done ? '\u2713' : modeLabel(rounds[roundIndex].mode);
+      if (step.textContent !== number) step.textContent = number;
+      if (mode.textContent !== localizeText(modeText)) mode.textContent = modeText;
+      item.setAttribute('aria-description', localizeText(done ? '已完成' : modeText));
+    }
+    if (gallery.children[index] !== item) gallery.insertBefore(item, gallery.children[index] ?? null);
+  });
+  if (current.has(focused) && focused !== document.activeElement) focused.focus({ preventScroll: true });
 
-    const name = document.createElement('span');
-    name.className = 'image-thumb-name';
-    name.textContent = `${image.name} · ${image.conditionLabel}`;
-
-    item.append(img, name);
-    EL.imageGallery.appendChild(item);
+  const moves = items.flatMap(item => {
+    const start = first.get(item);
+    if (!start) return [];
+    const end = item.getBoundingClientRect();
+    const dx = start.left - end.left;
+    const dy = start.top - end.top;
+    return dx || dy ? [{ item, dx, dy }] : [];
+  });
+  moves.forEach(({ item, dx, dy }) => {
+    const move = item.animate(
+      [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }],
+      { duration: 360, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+    );
+    move.pause();
+    move.currentTime = 0;
+    galleryMoves.set(item, move);
+    requestAnimationFrame(() => {
+      if (galleryMoves.get(item) === move) move.play();
+    });
   });
 }
 
