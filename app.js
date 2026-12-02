@@ -1097,81 +1097,20 @@ function summarizeCalibrationBurst(samples, width, height) {
   return { ...summary, madPx: gazeMedian(radii.map(r => Math.abs(r - radius))), count: inliers.length, inliers };
 }
 
-function calibrateResidual(points, width, height, mode) {
-  const basis = ({ x, y }) => {
-    const u = 2 * x / width - 1;
-    const v = 2 * y / height - 1;
-    return [1, u, v, u * u, u * v, v * v];
-  };
-  const rows = points.map(point => ({
-    raw: { x: point.prediction.predX, y: point.prediction.predY },
-    target: point,
-  }));
-  const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-  const mean = values => values.reduce((sum, value) => sum + value, 0) / values.length;
-  const maxShift = 0.25 * Math.hypot(width, height);
-  function fit(training) {
-    // Ridge on displacement shrinks poorly supported terms toward identity.
-    const matrix = Array.from({ length: 6 }, (_, i) =>
-      Array.from({ length: 8 }, (_, j) => i === j ? 0.003 : 0));
-    for (const { raw, target } of training) {
-      const f = basis(raw);
-      for (let i = 0; i < 6; i++) {
-        for (let j = 0; j < 6; j++) matrix[i][j] += f[i] * f[j];
-        matrix[i][6] += f[i] * (target.x - raw.x);
-        matrix[i][7] += f[i] * (target.y - raw.y);
-      }
-    }
-    for (let i = 0; i < 6; i++) {
-      let pivot = i;
-      for (let j = i + 1; j < 6; j++) {
-        if (Math.abs(matrix[j][i]) > Math.abs(matrix[pivot][i])) pivot = j;
-      }
-      [matrix[i], matrix[pivot]] = [matrix[pivot], matrix[i]];
-      const divisor = matrix[i][i];
-      if (!Number.isFinite(divisor) || Math.abs(divisor) < 0.006) return null;
-      matrix[i] = matrix[i].map(value => value / divisor);
-      for (let j = 0; j < 6; j++) {
-        if (j === i) continue;
-        const factor = matrix[j][i];
-        matrix[j] = matrix[j].map((value, k) => value - factor * matrix[i][k]);
-      }
-    }
-    return raw => {
-      const f = basis(raw);
-      const dx = f.reduce((sum, value, i) => sum + value * matrix[i][6], 0);
-      const dy = f.reduce((sum, value, i) => sum + value * matrix[i][7], 0);
-      const corrected = { x: raw.x + dx, y: raw.y + dy };
-      return Math.hypot(dx, dy) <= maxShift && isPlausibleGaze(corrected, width, height) ? corrected : raw;
-    };
-  }
-  const rawErrors = rows.map(({ raw, target }) => distance(raw, target));
-  let errors = rawErrors;
-  let correct = null;
-  const heldOut = rows.map(({ raw, target }, i) => {
-    const predict = fit(rows.filter((_, j) => i !== j));
-    return predict ? distance(predict(raw), target) : Infinity;
-  });
-  if (mean(heldOut) < mean(rawErrors) && Math.max(...heldOut) <= Math.max(...rawErrors)) {
-    const candidate = fit(rows);
-    if (candidate && mean(rows.map(({ raw, target }) => distance(candidate(raw), target))) <= mean(rawErrors)) {
-      correct = candidate;
-      errors = heldOut;
-    }
-  }
+function summarizeCalibrationQuality(points, mode) {
+  const errors = points.map(({ x, y, prediction }) =>
+    Math.hypot(x - prediction.predX, y - prediction.predY));
   return {
-    correct,
-    quality: {
-      meanErrorPx: mean(errors),
-      maxErrorPx: Math.max(...errors),
-      mode,
-      modelType: 'ridge+poly2+1euro',
-      correctionApplied: Boolean(correct),
-    },
+    meanErrorPx: errors.reduce((sum, error) => sum + error, 0) / errors.length,
+    maxErrorPx: Math.max(...errors),
+    mode,
+    modelType: 'webgazer+1euro',
+    samplePhase: 'during-calibration',
+    correctionApplied: false,
   };
 }
 
-const gazeFilter = new OneEuroFilter2D();
+const gazeFilter = new OneEuroFilter2D(1.2, 0.01, 1.0);
 const gazeJumpGate = new GazeJumpGate();
 
 function resetGazeStability() {
@@ -2427,19 +2366,32 @@ function buildCalibrationPoints() {
   State.calibPoints = [];
   State.currentCalibIndex = 0;
   State.calibrationRecording = false;
-  State.currentA4Plane = State.experimentMode === 'screen' ? getScreenA4Plane() : getCalibrationA4Plane();
+  const isScreen = State.experimentMode === 'screen';
+  State.currentA4Plane = isScreen ? getScreenA4Plane() : getCalibrationA4Plane();
   setElementToA4Plane(EL.calibPaperFrame, State.currentA4Plane);
 
-  CALIB_POSITIONS.forEach((pos, i) => {
+  let targets = CALIB_POSITIONS.map(pos => ({
+    ...a4ToVirtualScreen(pos, State.currentA4Plane),
+    a4X: pos.x,
+    a4Y: pos.y,
+  }));
+  if (isScreen) {
+    const { innerWidth: width, innerHeight: height } = window;
+    const headerH = document.getElementById('calibration-header')?.offsetHeight ?? 90;
+    const top = Math.max(headerH + 24, height * 0.08);
+    const bottom = height * 0.93;
+    const middle = top < height * 0.50 ? height * 0.50 : (top + bottom) / 2;
+    const grid = [top, middle, bottom].flatMap(y => [0.08, 0.50, 0.92].map(x => ({ x: x * width, y })));
+    targets = [0, 8, 2, 6, 4, 1, 7, 3, 5].map(index => grid[index]);
+  }
+
+  targets.forEach((target, i) => {
     const el = document.createElement('div');
     el.className = 'calib-point';
     el.id = `cp-${i}`;
 
-    const paperPoint = a4ToVirtualScreen(pos, State.currentA4Plane);
-    const px = paperPoint.x;
-    const py = paperPoint.y;
-    el.style.left = `${px}px`;
-    el.style.top  = `${py}px`;
+    el.style.left = `${target.x}px`;
+    el.style.top  = `${target.y}px`;
 
     el.innerHTML = `
       <div class="calib-point-ring"></div>
@@ -2451,10 +2403,7 @@ function buildCalibrationPoints() {
 
     const pointData = {
       el,
-      x: px,
-      y: py,
-      a4X: pos.x,
-      a4Y: pos.y,
+      ...target,
       clicks: 0,
       done: false,
       predictions: [],
@@ -2656,14 +2605,15 @@ function onCalibrationComplete() {
       || !State.calibPoints.every(point => point.done)) return;
   const points = State.calibPoints;
   const mode = State.experimentMode;
-  const { correct, quality } = calibrateResidual(points, window.innerWidth, window.innerHeight, mode);
+  // Training-time predictions are diagnostic only; they do not validate the final model.
+  const quality = summarizeCalibrationQuality(points, mode);
   EL.calibStatusText.textContent = '校准完成！';
   EL.calibProgressFill.style.background = 'linear-gradient(90deg, #d3ad3f, #b9c64b, #83963a)';
 
   setTimeout(() => {
     if (!isCalibrationScreenActive() || State.calibPoints !== points || State.experimentMode !== mode) return;
     createCalibrationSession();
-    State.gazeCorrection = correct;
+    State.gazeCorrection = null;
     State.calibrationSession.calibrationQuality = {
       ...quality,
       points: points.map(({ x, y, prediction }) => ({ targetX: x, targetY: y, ...prediction })),
@@ -2871,7 +2821,7 @@ function refreshCalibrationStatus() {
   const error = State.calibrationSession?.calibrationQuality?.meanErrorPx;
   EL.calibStatusIndicator.className = `status-indicator ${ready ? 'status-success' : 'status-pending'}`;
   EL.calibStatusLabel.textContent = ready
-    ? (Number.isFinite(error) ? `已校准 · 误差 ${Math.round(error)}px` : `${State.calibrationSession.label} 校准完成`)
+    ? (Number.isFinite(error) ? `已校准 · 训练时误差 ${Math.round(error)}px` : `${State.calibrationSession.label} 校准完成`)
     : needsCalibration ? '请为当前模式重新校准' : '未校准';
   EL.startCalibBtn.textContent = ready || needsCalibration ? '重新校准' : '选择摄像头并校准';
   if (ready && getSelectedImage()) {
