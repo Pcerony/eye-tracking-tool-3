@@ -5,7 +5,8 @@
   const distance = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
   const dot = (a, b) => a.reduce((sum, value, i) => sum + value * b[i], 0);
   const eyeIds = [[33, 133, 159, 145, 468], [263, 362, 386, 374, 473]];
-  const featureCount = 7;
+  const scaleFloors = [1, 0.04, 0.015, 0.12, 0.10];
+  const featureCount = scaleFloors.length;
 
   function softClamp(value, extent) {
     if (!(Number.isFinite(extent) && extent > 0)) return value;
@@ -18,7 +19,7 @@
   }
 
   // MediaPipe's bundled detector returns pixel-scaled keypoints, including z.
-  function extractFeatures(points, imageWidth = 1, imageHeight = 1) {
+  function extractFeatures(points) {
     if (!points || points.length < 478) return null;
     const ids = [...eyeIds.flat(), 1, 152, 10, 234, 454];
     if (ids.some(i => !points[i] || ![points[i].x, points[i].y, points[i].z ?? 0].every(Number.isFinite))) return null;
@@ -27,19 +28,18 @@
     const b = mid(get(263), get(362));
     const iod = distance(a, b);
     if (iod <= 0) return null;
-    const center = mid(a, b);
     const ux = (b.x - a.x) / iod;
     const uy = (b.y - a.y) / iod;
     const horizontal = (p, q) => (p.x - q.x) * ux + (p.y - q.y) * uy;
     const vertical = (p, q) => (p.y - q.y) * ux - (p.x - q.x) * uy;
 
-    const eyes = eyeIds.map(([outer, inner, upper, lower, iris], i) => {
+    const eyes = eyeIds.map(([outer, inner, upper, lower, iris]) => {
       const [o, n, u, l, p] = [outer, inner, upper, lower, iris].map(get);
       const width = distance(o, n);
       const height = vertical(l, u);
-      if (!(width > 0 && height / width >= 0.12)) return null;
-      const relX = horizontal(p, o) / width;
-      return [i === 0 ? relX : 1 + relX, vertical(p, mid(o, n)) / iod];
+      if (!(width > 0 && height / width >= 0.14)) return null;
+      const socket = mid(o, n);
+      return [horizontal(p, socket) / width, vertical(p, socket) / iod];
     });
     if (eyes.some(eye => !eye)) return null;
     const [x, y] = eyes[0].map((value, i) => (value + eyes[1][i]) / 2);
@@ -50,41 +50,42 @@
     if (faceHeight <= 0 || cheekWidth <= 0) return null;
     const yaw = (horizontal(nose, cheekCenter) + (cheekB.z - cheekA.z) / 2) / cheekWidth;
     const pitch = vertical(nose, mid(forehead, chin)) / faceHeight;
-    const features = [1, x, y, yaw, pitch, center.x / imageWidth, center.y / imageHeight];
+    const features = [1, x, y, yaw, pitch];
     return features.every(Number.isFinite) ? features : null;
   }
 
-  function train(samples, lambda) {
+  function train(samples, lambda, axis) {
     const size = featureCount;
     const means = Array.from({ length: size }, (_, i) =>
       i ? samples.reduce((sum, s) => sum + s.features[i], 0) / samples.length : 0);
     const scales = means.map((mean, i) => i
-      ? Math.max(1e-4, Math.sqrt(samples.reduce((sum, s) => sum + (s.features[i] - mean) ** 2, 0) / samples.length))
+      ? Math.max(scaleFloors[i], Math.sqrt(samples.reduce((sum, s) => sum + (s.features[i] - mean) ** 2, 0) / samples.length))
       : 1);
     const standardize = features => means.map((mean, i) => (features[i] - mean) / scales[i]);
+    const penalties = axis === 'x' ? [0, 1, 4, 4, 16] : [0, 4, 1, 16, 4];
     const rows = Array.from({ length: size }, (_, i) =>
-      Array.from({ length: size + 2 }, (_, j) => i && i === j ? lambda : 0));
+      Array.from({ length: size + 1 }, (_, j) => i === j ? lambda * penalties[i] : 0));
     for (const sample of samples) {
       const f = standardize(sample.features);
-      const targets = [...f, sample.x, sample.y];
+      const targets = [...f, sample[axis]];
       rows.forEach((row, i) => targets.forEach((value, j) => { row[j] += f[i] * value; }));
     }
-    // Solve both right-hand sides without coupling their targets or penalties.
     for (let i = 0; i < size; i++) {
+      let pivotRow = i;
+      for (let j = i + 1; j < size; j++) {
+        if (Math.abs(rows[j][i]) > Math.abs(rows[pivotRow][i])) pivotRow = j;
+      }
+      [rows[i], rows[pivotRow]] = [rows[pivotRow], rows[i]];
       const pivot = rows[i][i];
-      for (let k = i; k < size + 2; k++) rows[i][k] /= pivot;
+      for (let k = i; k <= size; k++) rows[i][k] /= pivot;
       for (let j = 0; j < size; j++) {
         if (j === i) continue;
         const factor = rows[j][i];
-        for (let k = i; k < size + 2; k++) rows[j][k] -= factor * rows[i][k];
+        for (let k = i; k <= size; k++) rows[j][k] -= factor * rows[i][k];
       }
     }
-    const wx = rows.map(row => row[size]);
-    const wy = rows.map(row => row[size + 1]);
-    return features => {
-      const f = standardize(features);
-      return { x: dot(f, wx), y: dot(f, wy) };
-    };
+    const weights = rows.map(row => row[size]);
+    return { weights, predict: features => dot(standardize(features), weights) };
   }
 
   function fitRidge(samples) {
@@ -104,18 +105,18 @@
       heldOut,
       training: points.filter(point => point !== heldOut).flat(),
     }));
-    const candidates = [0.5, 2, 5, 15, 40, 100];
+    const candidates = [0.05, 0.2, 0.5, 2, 5, 15, 40];
     let lambdaX, lambdaY, bestX = Infinity, bestY = Infinity;
     for (const lambda of candidates) {
       let lossX = 0, lossY = 0;
       // Fit normalization on training points only; give each held-out point equal weight.
       for (const { heldOut, training } of folds) {
-        const predict = train(training, lambda);
+        const xFit = train(training, lambda, 'x');
+        const yFit = train(training, lambda, 'y');
         let pointLossX = 0, pointLossY = 0;
         for (const sample of heldOut) {
-          const { x, y } = predict(sample.features);
-          pointLossX += (x - sample.x) ** 2;
-          pointLossY += (y - sample.y) ** 2;
+          pointLossX += (xFit.predict(sample.features) - sample.x) ** 2;
+          pointLossY += (yFit.predict(sample.features) - sample.y) ** 2;
         }
         lossX += pointLossX / heldOut.length;
         lossY += pointLossY / heldOut.length;
@@ -123,12 +124,9 @@
       if (lossX < bestX) { bestX = lossX; lambdaX = lambda; }
       if (lossY < bestY) { bestY = lossY; lambdaY = lambda; }
     }
-    const predictX = train(samples, lambdaX);
-    const predictY = lambdaX === lambdaY ? predictX : train(samples, lambdaY);
-    const predict = features => {
-      const x = predictX(features);
-      return predictX === predictY ? x : { x: x.x, y: predictY(features).y };
-    };
+    const xFit = train(samples, lambdaX, 'x');
+    const yFit = train(samples, lambdaY, 'y');
+    const predict = features => ({ x: xFit.predict(features), y: yFit.predict(features) });
     // Reject calibrations that compress either axis, rather than reporting success.
     const predictions = samples.map(sample => predict(sample.features));
     const span = (values, axis) => Math.max(...values.map(v => v[axis])) - Math.min(...values.map(v => v[axis]));
@@ -138,6 +136,10 @@
     }
     return {
       lambdaX, lambdaY,
+      cvErrorX: Math.sqrt(bestX / points.length),
+      cvErrorY: Math.sqrt(bestY / points.length),
+      weightsX: xFit.weights,
+      weightsY: yFit.weights,
       predict(features, width = root.innerWidth, height = root.innerHeight) {
         const { x, y } = predict(features);
         return { x: softClamp(x, width), y: softClamp(y, height) };
@@ -204,7 +206,7 @@
             session.pending = detector.estimateFaces(video);
             const faces = await session.pending;
             if (!session.running || this.session !== session || generation !== session.generation) return;
-            const features = extractFeatures(faces?.[0]?.keypoints, video.videoWidth, video.videoHeight);
+            const features = extractFeatures(faces?.[0]?.keypoints);
             this.latest = features && { features, now };
             if (features && this.model) {
               const { x: rawX, y: rawY } = this.model.predict(features);

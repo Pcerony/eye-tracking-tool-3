@@ -20,6 +20,7 @@ const I18N_TEXT = {
     '进入下一轮': 'Next round',
     '屏幕校准': 'Screen calibration',
     '未检测到睁眼，请重试': 'No open eyes detected. Try again.',
+    '注视不稳定，请重试': 'Gaze was unstable. Try again.',
     '请为当前模式重新校准': 'Recalibrate for this mode',
     '注视屏幕上的亮点，每点按空格、Enter、0 或单击确认 3 次。': 'Look at the highlighted dot. Press Space, Enter, 0, or click 3 times per dot.',
     '简版': 'Simple',
@@ -335,6 +336,7 @@ const I18N_TEXT = {
     '正在初始化眼动追踪引擎': '視線追跡エンジンを初期化しています',
     '正在加载 MediaPipe FaceMesh 并请求摄像头权限…': 'MediaPipe FaceMesh を読み込み、カメラ権限を要求しています...',
     '未检测到睁眼，请重试': '目が開いていることを確認できませんでした。もう一度お試しください。',
+    '注视不稳定，请重试': '視線が安定していません。もう一度お試しください。',
     '校准范围不足，请重新校准。': '視線の範囲が不足しています。再度キャリブレーションしてください。',
     '眼动追踪初始化失败': '視線追跡の初期化に失敗しました',
     '无法启动眼动追踪引擎。': '視線追跡エンジンを起動できません。',
@@ -622,6 +624,7 @@ const I18N_PATTERNS = {
     [/^正在启用摄像头：(.+)…$/, match => `Enabling camera: ${match[1]}...`],
     [/^已选择「(.+)」(.+)，请先完成校准$/, match => `Selected "${match[1]}" (${localizeText(match[2])}); complete calibration first.`],
     [/^已校准 · 误差 (\d+)px$/, match => `Calibrated · ${match[1]} px error`],
+    [/^已校准 · 交叉验证误差 (\d+)px$/, match => `Calibrated · ${match[1]} px CV error`],
     [/^(.+) 校准完成$/, match => `${match[1]} calibration complete`],
     [/^(.+) · (打印标识校准|屏幕校准) · 已记录 (\d+) 次$/, match => `${match[1]} · ${match[2] === '屏幕校准' ? 'screen calibration' : 'printed-sign calibration'} · ${match[3]} run${match[3] === '1' ? '' : 's'} recorded`],
     [/^(.+) · (.+)可开始追踪$/, match => `${match[1]} · ${match[2]} is ready for tracking`],
@@ -658,6 +661,7 @@ const I18N_PATTERNS = {
     [/^检测到 (\d+) 个摄像头$/, match => `${match[1]} 台のカメラを検出しました`],
     [/^正在启用摄像头：(.+)…$/, match => `カメラを有効化しています：${match[1]}...`],
     [/^已选择「(.+)」(.+)，请先完成校准$/, match => `「${match[1]}」（${localizeText(match[2])}）を選択しました。先にキャリブレーションを完了してください。`],
+    [/^已校准 · 交叉验证误差 (\d+)px$/, match => `キャリブレーション済み · 交差検証誤差 ${match[1]} px`],
     [/^(.+) 校准完成$/, match => `${match[1]} のキャリブレーション完了`],
     [/^(.+) · 打印标识校准 · 已记录 (\d+) 次$/, match => `${match[1]} · 印刷サインキャリブレーション · ${match[2]} 回記録済み`],
     [/^(.+) · (.+)可开始追踪$/, match => `${match[1]} · ${match[2]} は追跡を開始できます`],
@@ -1010,7 +1014,7 @@ const CALIB_POSITIONS = [
 const A4_SIZE_MM = { width: 297, height: 210 };
 const A4_ASPECT = A4_SIZE_MM.width / A4_SIZE_MM.height;
 const CLICKS_PER_POINT = 3;
-const CALIBRATION_SAMPLES_PER_CONFIRM = 3;
+const CALIBRATION_SAMPLES_PER_CONFIRM = 6;
 const irisTracker = new IrisEngine.IrisTracker();
 const CALIBRATION_KEYS = new Set([' ', 'Enter', '0']);
 const BUILTIN_IMAGES = [
@@ -2246,6 +2250,22 @@ function activateCalibPoint(index) {
   });
 }
 
+function filterIrisCalibrationSamples(samples) {
+  const median = values => {
+    const sorted = [...values].sort((a, b) => a - b);
+    const middle = Math.floor(sorted.length / 2);
+    return (sorted[middle] + sorted[Math.ceil(sorted.length / 2) - 1]) / 2;
+  };
+  // Absolute tolerances keep quantized or nearly constant features from over-rejecting.
+  const limits = [0.012, 0.005, 0.015, 0.012].map((floor, i) => {
+    const values = samples.map(sample => sample.features[i + 1]);
+    const center = median(values);
+    return { center, radius: Math.max(floor, 4.5 * median(values.map(value => Math.abs(value - center)))) };
+  });
+  return samples.filter(sample => limits.every(({ center, radius }, i) =>
+    Math.abs(sample.features[i + 1] - center) <= radius));
+}
+
 async function recordIrisCalibrationSamples(point, pointIndex) {
   const start = performance.now();
   const samples = [];
@@ -2257,8 +2277,13 @@ async function recordIrisCalibrationSamples(point, pointIndex) {
       samples.push({ features: frame.features, x: point.x, y: point.y, pointIndex });
       lastFrame = frame.now;
       if (samples.length === CALIBRATION_SAMPLES_PER_CONFIRM) {
-        irisTracker.samples.push(...samples);
-        return true;
+        const inliers = filterIrisCalibrationSamples(samples);
+        if (inliers.length >= 4) {
+          irisTracker.samples.push(...inliers);
+          return true;
+        }
+        EL.calibStatusText.textContent = localizeText('注视不稳定，请重试');
+        return false;
       }
     }
     await wait(25);
@@ -2387,6 +2412,12 @@ function onCalibrationComplete() {
       session.runs.length > 0 && getCompletedRounds().size < EXPERIMENT_ROUNDS.length;
     if (!continuing) createCalibrationSession();
     else if (mode === 'paper') session.a4Plane = { ...State.currentA4Plane };
+    const { cvErrorX, cvErrorY, lambdaX, lambdaY, weightsX, weightsY } = irisTracker.model;
+    State.calibrationSession.calibrationQuality = {
+      engine: 'v4-iris-linear',
+      cvErrorX, cvErrorY, lambdaX, lambdaY, weightsX, weightsY,
+      sampleCount: irisTracker.samples.length,
+    };
     void persistTrackingRecord(State.calibrationSession);
     State.calibrationDone = true;
     State.calibratedMode = State.experimentMode;
@@ -2583,10 +2614,11 @@ function isCalibrationValid(mode = State.experimentMode) {
 function refreshCalibrationStatus() {
   const ready = isCalibrationValid();
   const needsCalibration = !ready && State.calibratedMode;
-  const error = State.calibrationSession?.calibrationQuality?.meanErrorPx;
+  const quality = State.calibrationSession?.calibrationQuality;
+  const error = Math.hypot(quality?.cvErrorX, quality?.cvErrorY);
   EL.calibStatusIndicator.className = `status-indicator ${ready ? 'status-success' : 'status-pending'}`;
   EL.calibStatusLabel.textContent = ready
-    ? (Number.isFinite(error) ? `已校准 · 训练时误差 ${Math.round(error)}px` : `${State.calibrationSession.label} 校准完成`)
+    ? (Number.isFinite(error) ? `已校准 · 交叉验证误差 ${Math.round(error)}px` : `${State.calibrationSession.label} 校准完成`)
     : needsCalibration ? '请为当前模式重新校准' : '未校准';
   EL.startCalibBtn.textContent = ready || needsCalibration ? '重新校准' : '选择摄像头并校准';
   if (ready && getSelectedImage()) {
