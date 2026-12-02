@@ -115,6 +115,7 @@
       <div>
         <p class="camera-adjust-kicker">校准前检查</p>
         <h2>调整摄像头至眼部位置</h2>
+        <span class="head-still-notice">请勿移动头部</span>
       </div>
       <p id="camera-adjust-status">正在读取摄像头画面…</p>
     </header>
@@ -141,6 +142,7 @@
     <div class="calib-progress-wrap">
       <div class="calib-progress-label">
         <span id="calib-status-text">校准进行中</span>
+        <span class="head-still-notice">请勿移动头部</span>
         <span id="calib-progress-pct">0%</span>
       </div>
       <div class="calib-progress-bar">
@@ -190,6 +192,15 @@
   </button>
 </div>
 
+<dialog id="next-round-modal" aria-labelledby="next-round-summary" aria-describedby="next-round-notice">
+  <h2 id="next-round-summary" class="modal-title"></h2>
+  <span id="next-round-notice" class="head-still-notice">请勿移动头部</span>
+  <div class="next-round-actions">
+    <button class="btn btn-primary" id="confirm-next-round-btn" type="button" autofocus>进入下一轮（Space / Enter）</button>
+    <button class="btn btn-ghost" id="view-round-report-btn" type="button">查看本轮报告</button>
+  </div>
+</dialog>
+
 <!-- ========== 分析报告界面 ========== -->
 <div id="report-screen" class="screen hidden">
   <div class="report-header">
@@ -203,6 +214,7 @@
     </div>
     <div class="report-header-actions report-primary-actions">
       <button class="btn btn-primary hidden" id="next-round-btn" type="button">进入下一轮</button>
+      <button class="btn btn-ghost" id="download-run-video-btn" type="button" disabled>下载本轮视频</button>
       <button class="btn btn-archive" id="export-archive-btn">
         更新全部存档文件夹
       </button>

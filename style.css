@@ -273,6 +273,42 @@ select:focus-visible {
 
 .modal-overlay.active .modal-card { transform: translateY(0); }
 
+.head-still-notice {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #fff0c2;
+  color: #684000;
+  font-size: 14px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.camera-adjust-header .head-still-notice { margin-top: 8px; }
+
+#next-round-modal {
+  width: min(460px, calc(100% - 32px));
+  margin: auto;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-lg);
+}
+
+#next-round-modal::backdrop { background: rgba(15, 23, 42, 0.55); }
+#next-round-summary { margin-bottom: 12px; }
+
+.next-round-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 24px;
+}
+
+.report-mode-overall #download-run-video-btn { display: none; }
+
 .academic-batch-card {
   width: min(760px, 100%);
   max-height: min(760px, calc(100vh - 40px));
@@ -1040,6 +1076,8 @@ select:focus-visible {
 
 .calib-progress-label {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   align-items: center;
   justify-content: space-between;
   margin-bottom: 7px;

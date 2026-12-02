@@ -1150,12 +1150,16 @@ const trackingSyncSettingsKey = 'sign-visual-attention-convex-v4';
 function openTrackingDb() {
   if (!trackingDb) {
     trackingDb = new Promise((resolve, reject) => {
-      const request = indexedDB.open('SignVisualAttentionDB_v4', 1);
+      const request = indexedDB.open('SignVisualAttentionDB_v4', 2);
       let blocked = false;
-      request.onupgradeneeded = () => {
-        request.result.createObjectStore('sessions', { keyPath: 'sessionUuid' });
-        request.result.createObjectStore('runs', { keyPath: 'runUuid' })
-          .createIndex('by_sessionUuid', 'sessionUuid');
+      request.onupgradeneeded = event => {
+        const db = request.result;
+        if (event.oldVersion < 1) {
+          db.createObjectStore('sessions', { keyPath: 'sessionUuid' });
+          db.createObjectStore('runs', { keyPath: 'runUuid' })
+            .createIndex('by_sessionUuid', 'sessionUuid');
+        }
+        if (event.oldVersion < 2) db.createObjectStore('videos', { keyPath: 'runUuid' });
       };
       request.onerror = () => reject(request.error);
       request.onblocked = () => {
@@ -1182,16 +1186,18 @@ function openTrackingDb() {
   return trackingDb;
 }
 
-async function trackingTransaction(mode, work) {
+async function trackingTransaction(mode, work, includeVideos = false) {
   const db = await openTrackingDb();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(['sessions', 'runs'], mode,
+    const stores = includeVideos ? ['sessions', 'runs', 'videos'] : ['sessions', 'runs'];
+    const tx = db.transaction(stores, mode,
       mode === 'readwrite' ? { durability: 'strict' } : undefined);
     let result;
     tx.oncomplete = () => resolve(result);
     tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
     try {
-      result = work(tx.objectStore('sessions'), tx.objectStore('runs'));
+      result = work(tx.objectStore('sessions'), tx.objectStore('runs'),
+        includeVideos ? tx.objectStore('videos') : undefined);
     } catch (error) {
       tx.abort();
       reject(error);
@@ -1331,10 +1337,11 @@ async function removeTrackingRecords(sessionUuid, runUuid) {
 }
 
 async function deleteTrackingRows(sessionUuid, runUuid) {
-  const removed = await trackingTransaction('readwrite', (sessions, runs) => {
+  const removed = await trackingTransaction('readwrite', (sessions, runs, videos) => {
     const keys = [];
     if (runUuid) {
       runs.delete(runUuid);
+      videos.delete(runUuid);
       keys.push(runUuid);
     } else {
       sessions.delete(sessionUuid);
@@ -1342,12 +1349,13 @@ async function deleteTrackingRows(sessionUuid, runUuid) {
       request.onsuccess = () => {
         for (const key of request.result) {
           runs.delete(key);
+          videos.delete(key);
           keys.push(key);
         }
       };
     }
     return keys;
-  });
+  }, true);
   for (const key of removed) rememberTrackingState(key, null, null);
   for (const [key, entry] of pendingLocalWrites) {
     if (runUuid ? key === runUuid : entry.session.sessionUuid === sessionUuid) pendingLocalWrites.delete(key);
@@ -1379,7 +1387,7 @@ async function updateTrackingSyncState(runUuid, syncStatus, syncError = null) {
 }
 
 function formatConvexRun(run, session) {
-  const { syncStatus, syncError, ...payload } = run;
+  const { syncStatus, syncError, videoMeta, ...payload } = run;
   return { ...payload, participantLabel: session.label, imageId: run.image?.id };
 }
 
@@ -1787,6 +1795,7 @@ function renderDataWorkbench() {
 
 function updateReportFromCurrentRun() {
   const run = State.currentReportRun;
+  void refreshRunVideoButton(run);
   if (!run) {
     stopGazePlayback(false);
     EL.statDuration.textContent = '0.0 s';
@@ -2653,8 +2662,136 @@ function prepareTrackingPaperPlane(imageSrc) {
 }
 
 // ─── 眼动追踪 ──────────────────────────────────────────────────
+let stopCameraRecording = null;
+let trackingStopping = false;
+const pendingVideoWrites = new Map();
+
+function startCameraRecording(stream) {
+  if (typeof MediaRecorder === 'undefined' || !stream?.active) {
+    console.warn('Camera recording unavailable');
+    return null;
+  }
+  try {
+    const videoTracks = stream.getVideoTracks().filter(track => track.readyState === 'live');
+    if (!videoTracks.length) throw new Error('No active video track');
+    const videoStream = stream.getAudioTracks().length ? new MediaStream(videoTracks) : stream;
+    const formats = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4', ''];
+    for (const mimeType of formats) {
+      if (mimeType && !MediaRecorder.isTypeSupported?.(mimeType)) continue;
+      try {
+        const recorder = new MediaRecorder(videoStream, {
+          videoBitsPerSecond: 1_200_000,
+          ...(mimeType ? { mimeType } : {}),
+        });
+        let finish;
+        const chunks = [];
+        const recording = new Promise(resolve => { finish = resolve; });
+        recorder.ondataavailable = event => {
+          if (event.data.size) chunks.push(event.data);
+        };
+        recorder.onstop = () => {
+          const blob = new Blob(chunks, { type: chunks[0]?.type || recorder.mimeType || mimeType });
+          finish(blob.size ? blob : null);
+        };
+        recorder.onerror = event => {
+          console.warn('Camera recording failed', event.error);
+          finish(null);
+        };
+        recorder.start(1000);
+        return async () => {
+          let timeout;
+          try {
+            if (recorder.state !== 'inactive') recorder.stop();
+            return await Promise.race([recording, new Promise(resolve => {
+              timeout = setTimeout(() => {
+                console.warn('Camera recording did not finish in time');
+                resolve(null);
+              }, 1000);
+            })]);
+          } catch (error) {
+            console.warn('Could not stop camera recording', error);
+            return null;
+          } finally {
+            clearTimeout(timeout);
+            recorder.ondataavailable = recorder.onstop = recorder.onerror = null;
+          }
+        };
+      } catch (error) {
+        if (!mimeType) throw error;
+      }
+    }
+  } catch (error) {
+    console.warn('Could not start camera recording', error);
+  }
+  return null;
+}
+
+function cameraRecordingFilename(blob) {
+  return `camera-recording.${blob.type.startsWith('video/mp4') ? 'mp4' : 'webm'}`;
+}
+
+function saveRunVideo(runUuid, blob) {
+  const write = trackingTransaction('readwrite', (_, __, videos) => {
+    videos.put({ runUuid, blob });
+  }, true).then(() => blob).catch(error => {
+    console.warn('Could not save camera recording', error);
+    return null;
+  }).finally(() => pendingVideoWrites.delete(runUuid));
+  pendingVideoWrites.set(runUuid, write);
+}
+
+async function readRunVideo(runUuid) {
+  if (!runUuid) return null;
+  if (pendingVideoWrites.has(runUuid)) return pendingVideoWrites.get(runUuid);
+  try {
+    const request = await trackingTransaction('readonly', (_, __, videos) => videos.get(runUuid), true);
+    return request.result?.blob ?? null;
+  } catch (error) {
+    console.warn('Could not read camera recording', error);
+    return null;
+  }
+}
+
+async function refreshRunVideoButton(run) {
+  const button = $('download-run-video-btn');
+  button.disabled = true;
+  const blob = await readRunVideo(run?.runUuid);
+  if (State.currentReportRun === run) button.disabled = !blob;
+}
+
+function confirmSameModeRound(run, nextIndex) {
+  const modal = $('next-round-modal');
+  $('next-round-summary').textContent =
+    `第 ${run.roundIndex} 轮已完成，准备进入第 ${nextIndex} 轮（${EXPERIMENT_ROUNDS[nextIndex - 1].imageId}）`;
+  const confirm = $('confirm-next-round-btn');
+  const report = () => {
+    modal.close();
+    showDataScreen(run);
+    $('back-home-btn').focus();
+  };
+  $('view-round-report-btn').onclick = report;
+  modal.oncancel = event => {
+    event.preventDefault();
+    report();
+  };
+  confirm.onclick = async () => {
+    if (!modal.open) return;
+    modal.close();
+    selectExperimentRound(nextIndex);
+    await startTracking();
+    if (!State.isTracking) showDataScreen(run);
+  };
+  modal.onkeydown = event => {
+    if (event.key !== ' ' && event.key !== 'Enter') return;
+    if (event.target === $('view-round-report-btn')) return;
+    event.preventDefault();
+    if (!event.repeat) confirm.click();
+  };
+  modal.showModal();
+}
+
 async function startTracking() {
-  if (State.isTracking || State.trackingImageLoading) return;
+  if (State.isTracking || trackingStopping || State.trackingImageLoading) return;
   if (!State.irisTrackerReady) {
     alert('眼动追踪引擎尚未就绪，请等待初始化完成。');
     return;
@@ -2670,7 +2807,8 @@ async function startTracking() {
   }
 
   if (State.experimentMode === 'screen') {
-    const originScreen = EL.reportScreen.classList.contains('hidden') ? EL.homeScreen : EL.reportScreen;
+    const originScreen = [EL.homeScreen, EL.reportScreen, EL.trackingScreen]
+      .find(screen => !screen.classList.contains('hidden'));
     State.trackingImageLoading = true;
     try {
       EL.trackingImage.src = image.src;
@@ -2682,7 +2820,7 @@ async function startTracking() {
       State.trackingImageLoading = false;
     }
     if (State.experimentMode !== 'screen' || getSelectedImage() !== image || !isCalibrationValid()
-        || originScreen.classList.contains('hidden')) return;
+        || !originScreen || originScreen.classList.contains('hidden')) return;
   }
 
   State.gazeHistory     = [];
@@ -2706,22 +2844,35 @@ async function startTracking() {
   prepareTrackingPaperPlane(image.src);
   showScreen(EL.trackingScreen);
   if (State.experimentMode === 'screen') State.trackingPlane = getDisplayedTrackingPlane();
+  stopCameraRecording = startCameraRecording(irisTracker.session?.stream);
 }
 
-function stopTracking() {
+async function stopTracking() {
   if (!State.isTracking) return;
   State.isTracking = false;
   const duration = (Date.now() - State.trackingStartTime) / 1000;
-  const run = storeTrackingRun(duration);
+  const endedAt = new Date().toISOString();
+  trackingStopping = true;
+  const recording = stopCameraRecording?.();
+  stopCameraRecording = null;
 
   // 同一校准会话下会连续观看多张图，因此这里只暂停采集，不清除校准。
   try { irisTracker.pause(); } catch (_) {}
+  const video = recording ? await recording : null;
+  const run = storeTrackingRun(duration, endedAt, video);
+  trackingStopping = false;
   refreshCalibrationStatus();
 
+  const nextIndex = run.roundIndex + 1;
+  const next = run.roundIndex && EXPERIMENT_ROUNDS[nextIndex - 1];
+  if (next?.mode === run.mode && isCalibrationValid() && !getCompletedRounds().has(nextIndex)) {
+    confirmSameModeRound(run, nextIndex);
+    return;
+  }
   showDataScreen(run);
 }
 
-function storeTrackingRun(duration) {
+function storeTrackingRun(duration, endedAt, video) {
   const session = State.calibrationSession;
   const image = State.trackingImage || getSelectedImage();
   const stimulus = EXPERIMENT_ROUNDS.find(round => round.imageId === image.id);
@@ -2735,7 +2886,7 @@ function storeTrackingRun(duration) {
     plant: stimulus?.plant ?? null,
     designVersion: stimulus?.designVersion ?? null,
     startedAt: State.trackingStartedAt,
-    endedAt: new Date().toISOString(),
+    endedAt,
     duration,
     image: {
       id: image.id,
@@ -2764,6 +2915,10 @@ function storeTrackingRun(duration) {
     })),
   };
 
+  if (video) {
+    run.videoMeta = { mimeType: video.type, sizeBytes: video.size, filename: cameraRecordingFilename(video) };
+    saveRunVideo(run.runUuid, video);
+  }
   session.runs.push(run);
   void persistTrackingRecord(session, run);
   State.currentReportRun = run;
@@ -4662,6 +4817,17 @@ async function exportRunPackage(record, recordsDirectory, index) {
   await writeDirectoryFile(runDirectory, 'raw-data.csv', buildCsv([record]), 'text/csv;charset=utf-8');
   await writeDirectoryFile(runDirectory, 'raw-data.json', JSON.stringify({ session: { ...session, runs: undefined }, run }, null, 2), 'application/json;charset=utf-8');
 
+  const recording = await readRunVideo(run.runUuid);
+  if (recording) {
+    const filename = cameraRecordingFilename(recording);
+    expected.add(filename);
+    try {
+      await writeDirectoryFile(runDirectory, filename, recording);
+    } catch (error) {
+      warnings.push(error.message);
+    }
+  }
+
   try {
     const stimulus = await sourceImageToBlob(run.imageSrc);
     if (stimulus) {
@@ -5907,6 +6073,13 @@ function bindEvents() {
 
   // 停止追踪
   EL.stopTrackingBtn.addEventListener('click', stopTracking);
+  $('download-run-video-btn').addEventListener('click', async () => {
+    const run = State.currentReportRun;
+    const recording = await readRunVideo(run?.runUuid);
+    if (recording && State.currentReportRun === run) {
+      downloadBlob(cameraRecordingFilename(recording), recording, recording.type);
+    }
+  });
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || !State.isTracking || State.experimentMode !== 'screen') return;
     event.preventDefault();
