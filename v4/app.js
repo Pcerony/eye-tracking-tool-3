@@ -2521,43 +2521,54 @@ function updateCalibProgress() {
   EL.calibProgressPct.textContent  = pct + '%';
 }
 
-function onCalibrationComplete() {
+async function onCalibrationComplete() {
   if (!isCalibrationScreenActive() || State.calibPoints.length !== CALIB_POSITIONS.length
       || !State.calibPoints.every(point => point.done)) return;
-  const points = State.calibPoints;
   const mode = State.experimentMode;
   EL.calibStatusText.textContent = '校准完成！';
   EL.calibProgressFill.style.background = 'linear-gradient(90deg, #d3ad3f, #b9c64b, #83963a)';
 
-  setTimeout(() => {
-    if (!isCalibrationScreenActive() || State.calibPoints !== points || State.experimentMode !== mode) return;
-    try {
-      irisTracker.model = IrisEngine.fitRidge(irisTracker.samples);
-    } catch (error) {
-      void beginCalibrationScreen();
-      showError('校准范围不足，请重新校准。', String(error));
-      return;
-    }
-    const session = State.calibrationSession;
-    const completed = getCompletedRounds().size;
-    const continuing = session?.label === EL.participantIdInput.value.trim() &&
-      completed > 0 && completed < getActiveExperimentRounds().length;
-    if (!continuing) createCalibrationSession();
-    else if (mode === 'paper') session.a4Plane = { ...State.currentA4Plane };
-    const { cvErrorX, cvErrorY, lambdaX, lambdaY, weightsX, weightsY } = irisTracker.model;
-    State.calibrationSession.calibrationQuality = {
-      engine: 'v4-iris-linear',
-      cvErrorX, cvErrorY, lambdaX, lambdaY, weightsX, weightsY,
-      sampleCount: irisTracker.samples.length,
-    };
-    void persistTrackingRecord(State.calibrationSession);
-    State.calibrationDone = true;
-    State.calibratedMode = State.experimentMode;
-    EL.gazeCursor.classList.add('hidden');
-    showScreen(EL.homeScreen);
-    refreshCalibrationStatus();
-    renderExperimentControls();
-  }, 1000);
+  try {
+    irisTracker.model = IrisEngine.fitRidge(irisTracker.samples);
+  } catch (error) {
+    void beginCalibrationScreen();
+    showError('校准范围不足，请重新校准。', String(error));
+    return;
+  }
+  const session = State.calibrationSession;
+  const completed = getCompletedRounds().size;
+  const continuing = session?.label === EL.participantIdInput.value.trim() &&
+    completed > 0 && completed < getActiveExperimentRounds().length;
+  if (!continuing) createCalibrationSession();
+  else if (mode === 'paper') session.a4Plane = { ...State.currentA4Plane };
+  const { cvErrorX, cvErrorY, lambdaX, lambdaY, weightsX, weightsY } = irisTracker.model;
+  State.calibrationSession.calibrationQuality = {
+    engine: 'v4-iris-linear',
+    cvErrorX, cvErrorY, lambdaX, lambdaY, weightsX, weightsY,
+    sampleCount: irisTracker.samples.length,
+  };
+  void persistTrackingRecord(State.calibrationSession);
+  State.calibrationDone = true;
+  State.calibratedMode = mode;
+  EL.gazeCursor.classList.add('hidden');
+
+  const completedRounds = getCompletedRounds();
+  const next = getActiveExperimentRounds().find((round, index) =>
+    round.mode === State.calibratedMode && !completedRounds.has(index + 1));
+  if (next) selectImage(next.imageId, mode, { preserveRoundOrder: true });
+  try {
+    if (getSelectedImage()) await startTracking();
+  } catch (error) {
+    console.error('Could not start tracking after calibration', error);
+    returnHomeFromCameraFlow();
+    return;
+  }
+  if (!isCalibrationScreenActive()) return;
+
+  State.headStillMode = null;
+  showScreen(EL.homeScreen);
+  refreshCalibrationStatus();
+  renderExperimentControls();
 }
 
 // ─── 内置图片选择 ───────────────────────────────────────────────
@@ -2578,14 +2589,14 @@ function initializeBuiltinImages() {
   selectImage(State.selectedImageId || State.uploadedImages[0]?.id);
 }
 
-function selectImage(id, mode = State.experimentMode) {
+function selectImage(id, mode = State.experimentMode, { preserveRoundOrder = false } = {}) {
   const image = State.uploadedImages.find(item => item.id === id);
   if (!image) return;
 
   State.experimentMode = mode;
   State.selectedImageId = image.id;
   State.uploadedImageSrc = image.src;
-  if (image.group !== 'external') updateExperimentRounds(image.id);
+  if (!preserveRoundOrder && image.group !== 'external') updateExperimentRounds(image.id);
 
   refreshCalibrationStatus();
   renderExperimentControls();
@@ -3002,6 +3013,7 @@ function confirmSameModeRound(run, nextIndex) {
   const confirm = $('confirm-next-round-btn');
   const report = () => {
     modal.close();
+    State.headStillMode = null;
     showDataScreen(run);
     $('back-home-btn').focus();
   };
@@ -3015,7 +3027,7 @@ function confirmSameModeRound(run, nextIndex) {
     modal.close();
     selectExperimentRound(nextIndex);
     await startTracking();
-    if (!State.isTracking) showDataScreen(run);
+    if (!State.isTracking) report();
   };
   modal.onkeydown = event => {
     if (event.key !== ' ' && event.key !== 'Enter') return;
@@ -3043,7 +3055,7 @@ async function startTracking() {
   }
 
   if (State.experimentMode === 'screen') {
-    const originScreen = [EL.homeScreen, EL.reportScreen, EL.trackingScreen]
+    const originScreen = [EL.homeScreen, EL.calibScreen, EL.reportScreen, EL.trackingScreen]
       .find(screen => !screen.classList.contains('hidden'));
     State.trackingImageLoading = true;
     try {
@@ -3117,6 +3129,7 @@ async function stopTracking({ interrupted = false } = {}) {
     confirmSameModeRound(run, nextIndex);
     return;
   }
+  State.headStillMode = null;
   showDataScreen(run);
 }
 
