@@ -202,6 +202,7 @@
       </h1>
     </div>
     <div class="report-header-actions report-primary-actions">
+      <button class="btn btn-primary hidden" id="next-round-btn" type="button">进入下一轮</button>
       <button class="btn btn-archive" id="export-archive-btn">
         更新全部存档文件夹
       </button>
@@ -549,26 +550,33 @@
         </select>
       </div>
       <a href="dist/index.html" class="header-badge" style="text-decoration:none">幻灯片展示 · dist/index.html</a>
-      <div class="header-badge">基于浏览器 · 本地处理 · 隐私保护</div>
+      <button type="button" class="header-badge tracking-sync-btn" id="tracking-sync-btn" aria-haspopup="dialog">正在读取</button>
     </div>
   </header>
 
-  <main class="home-main">
-    <div class="hero-section">
-      <div class="hero-tag">
-        <span class="tag-dot"></span>
-        实时眼动追踪系统
+  <dialog id="tracking-sync-dialog" aria-labelledby="tracking-sync-title">
+    <form id="tracking-sync-form">
+      <h2 id="tracking-sync-title">Convex</h2>
+      <label for="tracking-sync-url">Convex Site URL</label>
+      <input id="tracking-sync-url" type="url" placeholder="https://example.convex.site" spellcheck="false">
+      <label for="tracking-sync-key">Ingest Key</label>
+      <input id="tracking-sync-key" type="password" autocomplete="off">
+      <p id="tracking-sync-error" role="alert"></p>
+      <div class="tracking-sync-actions">
+        <button type="button" class="btn btn-secondary" id="tracking-sync-close">取消</button>
+        <button type="submit" class="btn btn-primary">立即同步</button>
       </div>
-      <h1 class="hero-title">
-        利用视觉追踪技术<br />
-        <span class="gradient-text">了解标识的注意力分布</span>
-      </h1>
-      <p class="hero-desc">
-        面向通用打印标识的眼动追踪实验：参与者观看纸面内容，系统用摄像头记录并映射打印标识视线坐标。
-        采用 WebGazer.js 驱动，支持热力图与视线轨迹双重可视化分析。
-      </p>
-    </div>
+    </form>
+  </dialog>
 
+  <main class="home-main">
+    <div class="experiment-controls">
+      <div class="experiment-modes" role="group" aria-label="实验模式">
+        <button type="button" data-experiment-mode="paper" aria-pressed="true">纸质模式</button>
+        <button type="button" data-experiment-mode="screen" aria-pressed="false">屏幕模式</button>
+      </div>
+      <div id="experiment-rounds" class="experiment-rounds" role="group" aria-label="实验轮次"></div>
+    </div>
     <div class="home-cards">
       <!-- 步骤1：校准 -->
       <div class="home-card" id="card-calibrate">
@@ -582,19 +590,10 @@
         </div>
         <div class="card-content">
           <h3 class="card-title">摄像头校准</h3>
-          <p class="card-desc">
-            先选择用于眼动追踪的摄像头，再通过预览调整眼部位置，并让参与者依次注视打印校准纸上的 9 个点。
-            操作员按 Space、Enter、0 或单击鼠标左键确认当前点，每点 3 次。
-          </p>
           <label class="participant-field" for="participant-id-input">
             <span>参与者姓名</span>
             <input id="participant-id-input" type="text" maxlength="48" placeholder="请输入参与者姓名" autocomplete="name" required />
           </label>
-          <div class="card-info-row">
-            <span class="info-chip">流畅摄像头选择</span>
-            <span class="info-chip">摄像头预览</span>
-            <span class="info-chip">通用打印映射</span>
-          </div>
         </div>
         <div class="card-footer">
           <div id="calib-status-indicator" class="status-indicator status-pending">
@@ -617,18 +616,10 @@
         </div>
         <div class="card-content">
           <h3 class="card-title">选择图片并追踪</h3>
-          <p class="card-desc">
-            从 a1、a2、b1、b2 四张内置标识中选择，或载入外部图片。a1/b1 为对照组，a2/b2 为实验组。
-          </p>
 
           <input id="external-image-input" type="file" accept="image/*" class="hidden" />
           <button class="btn btn-ghost btn-full" id="external-image-btn" type="button">载入外部图片</button>
           <div id="image-gallery" class="image-gallery" aria-label="图片选择"></div>
-          <div class="card-info-row">
-            <span class="info-chip">对照组 a1/b1</span>
-            <span class="info-chip">实验组 a2/b2</span>
-            <span class="info-chip">实时视线光标</span>
-          </div>
         </div>
         <div class="card-footer">
           <div id="track-status-indicator" class="status-indicator status-pending">
@@ -686,7 +677,7 @@
   </main>
 
   <footer class="site-footer">
-    <p>SIGN Visual Attention v3 · 基于浏览器的实时眼动追踪系统 · 本地处理，保护隐私</p>
+    <p>SIGN Visual Attention v3 · 基于浏览器的实时眼动追踪系统</p>
   </footer>
 </div>
 

@@ -11,6 +11,23 @@ const LANGUAGE_STORAGE_KEY = 'signVisualAttentionLanguage';
 const SUPPORTED_LANGUAGES = new Set(['zh-CN', 'en', 'ja']);
 const I18N_TEXT = {
   en: {
+    '纸质模式': 'Paper Mode',
+    '屏幕模式': 'Screen Mode',
+    '纸质': 'Paper',
+    '屏幕': 'Screen',
+    '实验模式': 'Experiment mode',
+    '实验轮次': 'Experiment rounds',
+    '进入下一轮': 'Next round',
+    '屏幕校准': 'Screen calibration',
+    '请为当前模式重新校准': 'Recalibrate for this mode',
+    '视线不稳定，请重试': 'Unstable gaze. Try again.',
+    '注视屏幕上的亮点，每点按空格、Enter、0 或单击确认 3 次。': 'Look at the highlighted dot. Press Space, Enter, 0, or click 3 times per dot.',
+    '简版': 'Simple',
+    '花哨版': 'Decorative',
+    '待完成': 'Pending',
+    '当前轮次': 'Current round',
+    '已完成': 'Done',
+    '无法载入追踪图像。': 'Unable to load the tracking image.',
     '语言': 'Language',
     'SIGN Visual Attention v3 是面向标识视觉注意力研究的浏览器眼动追踪与分析工具。': 'SIGN Visual Attention v3 is a browser-based eye-tracking and analysis tool for sign-oriented visual attention research.',
     '基于浏览器的实时眼动追踪工具，无需专业设备，利用摄像头即可进行眼动数据采集、热力图与视线轨迹分析。': 'A browser-based real-time eye-tracking tool that uses a camera for gaze data collection, heatmaps, and gaze-trajectory analysis without specialized hardware.',
@@ -294,6 +311,22 @@ const I18N_TEXT = {
     '技术异常筛查不会将局部注意力本身视为无效。': 'Technical anomaly screening does not treat localized attention as invalid by itself.',
   },
   ja: {
+    '纸质模式': '紙モード',
+    '屏幕模式': '画面モード',
+    '纸质': '紙',
+    '屏幕': '画面',
+    '实验模式': '実験モード',
+    '实验轮次': '実験ラウンド',
+    '进入下一轮': '次のラウンド',
+    '屏幕校准': '画面キャリブレーション',
+    '请为当前模式重新校准': '現在のモードで再調整してください',
+    '注视屏幕上的亮点，每点按空格、Enter、0 或单击确认 3 次。': '画面の点を見て、各点で Space・Enter・0 キーまたはクリックで3回確定してください。',
+    '简版': 'シンプル版',
+    '花哨版': '装飾版',
+    '待完成': '未完了',
+    '当前轮次': '現在のラウンド',
+    '已完成': '完了',
+    '无法载入追踪图像。': '追跡画像を読み込めません。',
     '语言': '言語',
     'SIGN Visual Attention v3 是面向标识视觉注意力研究的浏览器眼动追踪与分析工具。': 'SIGN Visual Attention v3 は、サインに対する視覚的注意研究のためのブラウザベース視線追跡・分析ツールです。',
     '基于浏览器的实时眼动追踪工具，无需专业设备，利用摄像头即可进行眼动数据采集、热力图与视线轨迹分析。': '専門機器を使わず、カメラで視線データ収集、ヒートマップ、視線軌跡分析を行えるブラウザベースのリアルタイム視線追跡ツールです。',
@@ -585,8 +618,9 @@ const I18N_PATTERNS = {
     [/^检测到 (\d+) 个摄像头$/, match => `Detected ${match[1]} camera${match[1] === '1' ? '' : 's'}`],
     [/^正在启用摄像头：(.+)…$/, match => `Enabling camera: ${match[1]}...`],
     [/^已选择「(.+)」(.+)，请先完成校准$/, match => `Selected "${match[1]}" (${localizeText(match[2])}); complete calibration first.`],
+    [/^已校准 · 误差 (\d+)px$/, match => `Calibrated · ${match[1]} px error`],
     [/^(.+) 校准完成$/, match => `${match[1]} calibration complete`],
-    [/^(.+) · 打印标识校准 · 已记录 (\d+) 次$/, match => `${match[1]} · printed-sign calibration · ${match[2]} run${match[2] === '1' ? '' : 's'} recorded`],
+    [/^(.+) · (打印标识校准|屏幕校准) · 已记录 (\d+) 次$/, match => `${match[1]} · ${match[2] === '屏幕校准' ? 'screen calibration' : 'printed-sign calibration'} · ${match[3]} run${match[3] === '1' ? '' : 's'} recorded`],
     [/^(.+) · (.+)可开始追踪$/, match => `${match[1]} · ${match[2]} is ready for tracking`],
     [/^(.+) 次追踪 · (.+)$/, match => `${match[1]} tracking run${match[1] === '1' ? '' : 's'} · ${match[2]}`],
     [/^(.+) 点 · (.+) s · (.+)$/, match => `${match[1]} points · ${match[2]} s · ${match[3]}`],
@@ -782,11 +816,16 @@ const State = {
   language: getInitialLanguage(),
   webgazerReady: false,   // WebGazer + 摄像头完全就绪
   calibrationDone: false,
+  experimentMode: 'paper',
+  calibratedMode: null,
+  trackingPlane: null,
+  trackingImageLoading: false,
   isTracking: false,
   uploadedImageSrc: null,
   uploadedImages: [],
   selectedImageId: null,
-  gazeHistory: [],        // {x, y, timestamp}[]
+  gazeHistory: [],        // {x, y, rawX, rawY, timestamp}[]
+  gazeCorrection: null,
   trackingStartTime: null,
   trackingStartedAt: null,
   trackingImage: null,
@@ -969,8 +1008,176 @@ const CALIB_POSITIONS = [
 const A4_SIZE_MM = { width: 297, height: 210 };
 const A4_ASPECT = A4_SIZE_MM.width / A4_SIZE_MM.height;
 const CLICKS_PER_POINT = 3;
-const CALIBRATION_SAMPLES_PER_CONFIRM = 3;
-const CALIBRATION_SAMPLE_INTERVAL_MS = 45;
+const CALIBRATION_SAMPLES_PER_CONFIRM = 9;
+const CALIBRATION_SAMPLE_INTERVAL_MS = 32;
+
+class OneEuroFilter2D {
+  constructor(minCutoff = 1, beta = 0.007, dCutoff = 1) {
+    this.minCutoff = minCutoff;
+    this.beta = beta;
+    this.dCutoff = dCutoff;
+    this.reset();
+  }
+
+  reset() {
+    this.previous = null;
+  }
+
+  filter(x, y, timeMs) {
+    const p = this.previous;
+    if (!p || timeMs - p.timeMs > 500) {
+      this.previous = { x, y, rawX: x, rawY: y, dx: 0, dy: 0, timeMs };
+      return { x, y };
+    }
+    const dt = Math.max(0.001, (timeMs - p.timeMs) / 1000);
+    const alpha = cutoff => 1 / (1 + 1 / (2 * Math.PI * cutoff * dt));
+    const blend = (old, value, weight) => old + weight * (value - old);
+    const dx = blend(p.dx, (x - p.rawX) / dt, alpha(this.dCutoff));
+    const dy = blend(p.dy, (y - p.rawY) / dt, alpha(this.dCutoff));
+    const weight = alpha(this.minCutoff + this.beta * Math.hypot(dx, dy));
+    const filtered = { x: blend(p.x, x, weight), y: blend(p.y, y, weight) };
+    this.previous = { ...filtered, rawX: x, rawY: y, dx, dy, timeMs };
+    return filtered;
+  }
+}
+
+function isPlausibleGaze(point, width, height) {
+  return Number.isFinite(point?.x) && Number.isFinite(point?.y)
+    && point.x >= -0.6 * width && point.x <= 1.6 * width
+    && point.y >= -0.6 * height && point.y <= 1.6 * height;
+}
+
+class GazeJumpGate {
+  reset() {
+    this.last = this.pending = null;
+  }
+
+  accept(point, width, height) {
+    if (!isPlausibleGaze(point, width, height)) {
+      this.pending = null;
+      return false;
+    }
+    const diagonal = Math.hypot(width, height);
+    const distance = other => Math.hypot(point.x - other.x, point.y - other.y);
+    if (this.last && distance(this.last) > 0.55 * diagonal
+        && (!this.pending || distance(this.pending) > 0.08 * diagonal)) {
+      this.pending = point;
+      return false;
+    }
+    this.last = point;
+    this.pending = null;
+    return true;
+  }
+}
+
+function gazeMedian(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+function summarizeCalibrationBurst(samples, width, height) {
+  const valid = samples.filter(point => isPlausibleGaze(point, width, height));
+  if (valid.length < 5) return null;
+  const center = points => ({
+    predX: gazeMedian(points.map(p => p.x)),
+    predY: gazeMedian(points.map(p => p.y)),
+  });
+  const { predX, predY } = center(valid);
+  const distances = valid.map(p => Math.hypot(p.x - predX, p.y - predY));
+  const medianDistance = gazeMedian(distances);
+  const mad = gazeMedian(distances.map(distance => Math.abs(distance - medianDistance)));
+  const maxDispersion = Math.max(24, 0.035 * Math.hypot(width, height));
+  const cutoff = Math.min(maxDispersion * 2, medianDistance + Math.max(8, 4.45 * mad));
+  const inliers = valid.filter((_, index) => distances[index] <= cutoff);
+  if (inliers.length < Math.max(5, Math.ceil(valid.length * 2 / 3)) || medianDistance > maxDispersion) return null;
+  const summary = center(inliers);
+  const radii = inliers.map(p => Math.hypot(p.x - summary.predX, p.y - summary.predY));
+  const radius = gazeMedian(radii);
+  return { ...summary, madPx: gazeMedian(radii.map(r => Math.abs(r - radius))), count: inliers.length, inliers };
+}
+
+function calibrateResidual(points, width, height, mode) {
+  const basis = ({ x, y }) => {
+    const u = 2 * x / width - 1;
+    const v = 2 * y / height - 1;
+    return [1, u, v, u * u, u * v, v * v];
+  };
+  const rows = points.map(point => ({
+    raw: { x: point.prediction.predX, y: point.prediction.predY },
+    target: point,
+  }));
+  const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const mean = values => values.reduce((sum, value) => sum + value, 0) / values.length;
+  const maxShift = 0.25 * Math.hypot(width, height);
+  function fit(training) {
+    // Ridge on displacement shrinks poorly supported terms toward identity.
+    const matrix = Array.from({ length: 6 }, (_, i) =>
+      Array.from({ length: 8 }, (_, j) => i === j ? 0.003 : 0));
+    for (const { raw, target } of training) {
+      const f = basis(raw);
+      for (let i = 0; i < 6; i++) {
+        for (let j = 0; j < 6; j++) matrix[i][j] += f[i] * f[j];
+        matrix[i][6] += f[i] * (target.x - raw.x);
+        matrix[i][7] += f[i] * (target.y - raw.y);
+      }
+    }
+    for (let i = 0; i < 6; i++) {
+      let pivot = i;
+      for (let j = i + 1; j < 6; j++) {
+        if (Math.abs(matrix[j][i]) > Math.abs(matrix[pivot][i])) pivot = j;
+      }
+      [matrix[i], matrix[pivot]] = [matrix[pivot], matrix[i]];
+      const divisor = matrix[i][i];
+      if (!Number.isFinite(divisor) || Math.abs(divisor) < 0.006) return null;
+      matrix[i] = matrix[i].map(value => value / divisor);
+      for (let j = 0; j < 6; j++) {
+        if (j === i) continue;
+        const factor = matrix[j][i];
+        matrix[j] = matrix[j].map((value, k) => value - factor * matrix[i][k]);
+      }
+    }
+    return raw => {
+      const f = basis(raw);
+      const dx = f.reduce((sum, value, i) => sum + value * matrix[i][6], 0);
+      const dy = f.reduce((sum, value, i) => sum + value * matrix[i][7], 0);
+      const corrected = { x: raw.x + dx, y: raw.y + dy };
+      return Math.hypot(dx, dy) <= maxShift && isPlausibleGaze(corrected, width, height) ? corrected : raw;
+    };
+  }
+  const rawErrors = rows.map(({ raw, target }) => distance(raw, target));
+  let errors = rawErrors;
+  let correct = null;
+  const heldOut = rows.map(({ raw, target }, i) => {
+    const predict = fit(rows.filter((_, j) => i !== j));
+    return predict ? distance(predict(raw), target) : Infinity;
+  });
+  if (mean(heldOut) < mean(rawErrors) && Math.max(...heldOut) <= Math.max(...rawErrors)) {
+    const candidate = fit(rows);
+    if (candidate && mean(rows.map(({ raw, target }) => distance(candidate(raw), target))) <= mean(rawErrors)) {
+      correct = candidate;
+      errors = heldOut;
+    }
+  }
+  return {
+    correct,
+    quality: {
+      meanErrorPx: mean(errors),
+      maxErrorPx: Math.max(...errors),
+      mode,
+      modelType: 'ridge+poly2+1euro',
+      correctionApplied: Boolean(correct),
+    },
+  };
+}
+
+const gazeFilter = new OneEuroFilter2D();
+const gazeJumpGate = new GazeJumpGate();
+
+function resetGazeStability() {
+  gazeFilter.reset();
+  gazeJumpGate.reset();
+}
 const CALIBRATION_KEYS = new Set([' ', 'Enter', '0']);
 const BUILTIN_IMAGES = [
   { id: 'a1', name: 'a1', group: 'A', condition: 'control', conditionLabel: '对照组', src: 'A1.png' },
@@ -978,6 +1185,73 @@ const BUILTIN_IMAGES = [
   { id: 'b1', name: 'b1', group: 'B', condition: 'control', conditionLabel: '对照组', src: 'B1.png' },
   { id: 'b2', name: 'b2', group: 'B', condition: 'experiment', conditionLabel: '实验组', src: 'B2.png' },
 ];
+const EXPERIMENT_ROUNDS = [
+  { imageId: 'a1', mode: 'paper', plant: 'Bougainvillea', designVersion: 'A' },
+  { imageId: 'a2', mode: 'paper', plant: 'Sennichikobou', designVersion: 'B' },
+  { imageId: 'b1', mode: 'screen', plant: 'Sennichikobou', designVersion: 'A' },
+  { imageId: 'b2', mode: 'screen', plant: 'Bougainvillea', designVersion: 'B' },
+];
+
+function modeLabel(mode) {
+  return mode === 'screen' ? '屏幕' : '纸质';
+}
+
+function getRoundIndex(mode = State.experimentMode, imageId = State.selectedImageId) {
+  return EXPERIMENT_ROUNDS.findIndex(round => round.mode === mode && round.imageId === imageId) + 1 || null;
+}
+
+function getCompletedRounds() {
+  return new Set(State.calibrationSession?.runs.map(run => run.roundIndex));
+}
+
+function getNextRoundIndex() {
+  const runs = State.calibrationSession?.runs;
+  if (!runs?.length) return null;
+  const completed = getCompletedRounds();
+  const pending = EXPERIMENT_ROUNDS.map((_, i) => i + 1).filter(index => !completed.has(index));
+  return pending.find(index => index > (runs.at(-1).roundIndex || 0)) || pending[0] || null;
+}
+
+function renderExperimentControls() {
+  const current = getRoundIndex();
+  const completed = getCompletedRounds();
+  document.querySelectorAll('[data-experiment-mode]').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.experimentMode === State.experimentMode));
+  });
+  $('experiment-rounds').querySelectorAll('button').forEach((button, i) => {
+    const round = EXPERIMENT_ROUNDS[i];
+    const index = i + 1;
+    const done = completed.has(index);
+    const label = localizeText(modeLabel(round.mode));
+    const version = localizeText(round.designVersion === 'A' ? '简版' : '花哨版');
+    const status = localizeText(done ? '已完成' : index === current ? '当前轮次' : '待完成');
+    button.dataset.done = String(done);
+    button.setAttribute('aria-current', index === current ? 'step' : 'false');
+    button.setAttribute('aria-label', `${index}. ${label} · ${round.plant} · ${version} · ${status}`);
+    button.title = `${round.plant} · ${version}`;
+    button.firstChild.textContent = done ? `${index} ✓` : String(index);
+    button.lastChild.textContent = `${label} · ${round.imageId}`;
+  });
+  $('next-round-btn').classList.toggle('hidden', !getNextRoundIndex());
+}
+
+function setExperimentMode(mode) {
+  if (State.experimentMode !== mode) {
+    State.experimentMode = mode;
+    State.calibrationDone = false;
+    State.gazeCorrection = null;
+    resetGazeStability();
+  }
+  refreshCalibrationStatus();
+  renderExperimentControls();
+}
+
+function selectExperimentRound(index) {
+  const round = EXPERIMENT_ROUNDS[index - 1];
+  if (!round) return;
+  setExperimentMode(round.mode);
+  selectImage(round.imageId);
+}
 
 // ─── 显示/隐藏弹窗 ─────────────────────────────────────────────
 function showModal(el)  { el?.classList.add('active'); }
@@ -998,10 +1272,402 @@ function showError(msg, detail = '') {
   showModal(EL.errorModal);
 }
 
+// Eye tracking persistence
+function createTrackingUuid() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+}
+
+function validTrackingUuid(value) {
+  return typeof value === 'string' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value);
+}
+
+function validateTrackingRun(run) {
+  return validTrackingUuid(run?.runUuid) && validTrackingUuid(run.sessionUuid)
+    && typeof run.mode === 'string' && !!run.mode.trim()
+    && typeof run.startedAt === 'string' && !!run.startedAt.trim()
+    && Array.isArray(run.points);
+}
+
+let trackingDb;
+let trackingStorageError = '';
+let trackingStorageReady = false;
+const pendingLocalWrites = new Map();
+const trackingSyncStates = new Map();
+const trackingSyncErrors = new Map();
+const trackingDeletes = new Set();
+let trackingSyncActive = false;
+let trackingSyncRequested = false;
+let trackingSyncSettings = { url: '', key: '' };
+const trackingSyncSettingsKey = 'sign-visual-attention-convex';
+
+function openTrackingDb() {
+  if (!trackingDb) {
+    trackingDb = new Promise((resolve, reject) => {
+      const request = indexedDB.open('SignVisualAttentionDB', 1);
+      let blocked = false;
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore('sessions', { keyPath: 'sessionUuid' });
+        request.result.createObjectStore('runs', { keyPath: 'runUuid' })
+          .createIndex('by_sessionUuid', 'sessionUuid');
+      };
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => {
+        blocked = true;
+        reject(new Error('IndexedDB is blocked by another tab'));
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        if (blocked) {
+          db.close();
+          return;
+        }
+        db.onversionchange = () => {
+          db.close();
+          trackingDb = null;
+        };
+        resolve(db);
+      };
+    }).catch(error => {
+      trackingDb = null;
+      throw error;
+    });
+  }
+  return trackingDb;
+}
+
+async function trackingTransaction(mode, work) {
+  const db = await openTrackingDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['sessions', 'runs'], mode,
+      mode === 'readwrite' ? { durability: 'strict' } : undefined);
+    let result;
+    tx.oncomplete = () => resolve(result);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
+    try {
+      result = work(tx.objectStore('sessions'), tx.objectStore('runs'));
+    } catch (error) {
+      tx.abort();
+      reject(error);
+    }
+  });
+}
+
+function addTrackingRecords(entries) {
+  const bySession = new Map();
+  const seenRuns = new Set();
+  for (const { session, runs } of entries) {
+    if (!validTrackingUuid(session.sessionUuid)
+      || runs.some(run => !validateTrackingRun(run) || run.sessionUuid !== session.sessionUuid)) {
+      throw new Error('Invalid tracking run or session');
+    }
+    if (!bySession.has(session.sessionUuid)) bySession.set(session.sessionUuid, { session, runs: [] });
+    for (const run of runs) {
+      if (seenRuns.has(run.runUuid)) continue;
+      seenRuns.add(run.runUuid);
+      bySession.get(session.sessionUuid).runs.push(run);
+    }
+  }
+  return trackingTransaction('readwrite', (sessions, runs) => [...bySession.values()].map(entry => {
+    const { runs: ignored, ...session } = entry.session;
+    const stored = { session, runs: [] };
+    const lookupSession = sessions.get(session.sessionUuid);
+    lookupSession.onsuccess = () => {
+      if (lookupSession.result) stored.session = lookupSession.result;
+      else sessions.add(session);
+      for (const run of entry.runs) {
+        const lookupRun = runs.get(run.runUuid);
+        lookupRun.onsuccess = () => {
+          if (lookupRun.result) {
+            if (lookupRun.result.sessionUuid === session.sessionUuid) stored.runs.push(lookupRun.result);
+            return;
+          }
+          const row = { ...run, syncStatus: 'pending', syncError: null };
+          runs.add(row);
+          stored.runs.push(row);
+        };
+      }
+    };
+    return stored;
+  }));
+}
+
+function rememberTrackingRows(rows) {
+  for (const row of rows) rememberTrackingState(row.runUuid, row.syncStatus, row.syncError);
+  renderTrackingSyncStatus();
+}
+
+function rememberTrackingState(id, status, error) {
+  if (status) trackingSyncStates.set(id, status);
+  else trackingSyncStates.delete(id);
+  if (error) trackingSyncErrors.set(id, error);
+  else trackingSyncErrors.delete(id);
+}
+
+function reportTrackingStorageError(error) {
+  trackingStorageError = error.message || String(error);
+  renderTrackingSyncStatus();
+}
+
+function persistTrackingRecord(session, run) {
+  const key = run?.runUuid || session.sessionUuid;
+  const entry = { session, runs: run ? [run] : [] };
+  pendingLocalWrites.set(key, entry);
+  renderTrackingSyncStatus();
+  return flushTrackingRecord(key, entry);
+}
+
+async function flushTrackingRecord(key, entry) {
+  if (trackingDeletes.has(key) || trackingDeletes.has(entry.session.sessionUuid)) return;
+  try {
+    const [saved] = await addTrackingRecords([entry]);
+    if (pendingLocalWrites.get(key) === entry) pendingLocalWrites.delete(key);
+    trackingStorageError = '';
+    rememberTrackingRows(saved.runs);
+    void syncTrackingRuns();
+  } catch (error) {
+    reportTrackingStorageError(error);
+  }
+}
+
+function readTrackingRecords() {
+  return trackingTransaction('readonly', (sessions, runs) => ({
+    sessions: sessions.getAll(), runs: runs.getAll(),
+  }));
+}
+
+function mergeTrackingRecords(entries) {
+  const byUuid = new Map(State.calibrationSessions.map(session => [session.sessionUuid, session]));
+  for (const { session, runs } of entries) {
+    let target = byUuid.get(session.sessionUuid);
+    if (!target) {
+      [target] = uniquifyImportedSessionIds([{ ...session, runs: [] }]);
+      State.calibrationSessions.push(target);
+      byUuid.set(target.sessionUuid, target);
+    }
+    const known = new Set(target.runs.map(run => run.runUuid));
+    const added = runs.filter(run => {
+      if (known.has(run.runUuid)) return false;
+      known.add(run.runUuid);
+      return true;
+    });
+    target.runs = uniquifySessionRunIds([...target.runs, ...added]);
+  }
+  State.calibrationSessionSeq = Math.max(State.calibrationSessionSeq, State.calibrationSessions.length);
+}
+
+async function restoreTrackingRecords() {
+  const { sessions, runs } = await readTrackingRecords();
+  const bySession = new Map();
+  for (const run of runs.result) {
+    if (!bySession.has(run.sessionUuid)) bySession.set(run.sessionUuid, []);
+    bySession.get(run.sessionUuid).push(run);
+  }
+  mergeTrackingRecords(sessions.result.map(session => ({
+    session,
+    runs: (bySession.get(session.sessionUuid) || []).sort((a, b) =>
+      String(a.endedAt || a.startedAt).localeCompare(String(b.endedAt || b.startedAt))),
+  })));
+  trackingStorageReady = true;
+  rememberTrackingRows(runs.result);
+}
+
+async function removeTrackingRecords(sessionUuid, runUuid) {
+  const deletionKey = runUuid || sessionUuid;
+  trackingDeletes.add(deletionKey);
+  try {
+    return await deleteTrackingRows(sessionUuid, runUuid);
+  } finally {
+    trackingDeletes.delete(deletionKey);
+  }
+}
+
+async function deleteTrackingRows(sessionUuid, runUuid) {
+  const removed = await trackingTransaction('readwrite', (sessions, runs) => {
+    const keys = [];
+    if (runUuid) {
+      runs.delete(runUuid);
+      keys.push(runUuid);
+    } else {
+      sessions.delete(sessionUuid);
+      const request = runs.index('by_sessionUuid').getAllKeys(sessionUuid);
+      request.onsuccess = () => {
+        for (const key of request.result) {
+          runs.delete(key);
+          keys.push(key);
+        }
+      };
+    }
+    return keys;
+  });
+  for (const key of removed) rememberTrackingState(key, null, null);
+  for (const [key, entry] of pendingLocalWrites) {
+    if (runUuid ? key === runUuid : entry.session.sessionUuid === sessionUuid) pendingLocalWrites.delete(key);
+  }
+  renderTrackingSyncStatus();
+}
+
+async function updateTrackingSyncState(runUuid, syncStatus, syncError = null) {
+  const result = await trackingTransaction('readwrite', (_sessions, runs) => {
+    const state = { status: null, error: null };
+    const request = runs.get(runUuid);
+    request.onsuccess = () => {
+      const row = request.result;
+      if (!row) return;
+      if (row.syncStatus === 'synced') {
+        state.status = 'synced';
+        return;
+      }
+      // Only queue metadata changes; the captured run is never replaced.
+      runs.put({ ...row, syncStatus, syncError });
+      state.status = syncStatus;
+      state.error = syncError;
+    };
+    return state;
+  });
+  rememberTrackingState(runUuid, result.status, result.error);
+  renderTrackingSyncStatus();
+  return result.status === syncStatus;
+}
+
+function formatConvexRun(run, session) {
+  const { syncStatus, syncError, ...payload } = run;
+  return { ...payload, participantLabel: session.label, imageId: run.image?.id };
+}
+
+async function syncTrackingRuns() {
+  trackingSyncRequested = true;
+  if (trackingSyncActive) return;
+  trackingSyncActive = true;
+  try {
+    while (trackingSyncRequested) {
+      trackingSyncRequested = false;
+      const settings = trackingSyncSettings;
+      if (!settings.url || navigator.onLine === false) break;
+      const { sessions, runs } = await readTrackingRecords();
+      const byUuid = new Map(sessions.result.map(session => [session.sessionUuid, session]));
+      rememberTrackingRows(runs.result);
+      for (const run of runs.result) {
+        if (settings !== trackingSyncSettings || navigator.onLine === false) break;
+        const session = byUuid.get(run.sessionUuid);
+        if (!session || run.syncStatus === 'synced' || trackingDeletes.has(run.runUuid)
+          || trackingDeletes.has(run.sessionUuid)
+          || !await updateTrackingSyncState(run.runUuid, 'syncing')) continue;
+        if (settings !== trackingSyncSettings || trackingDeletes.has(run.runUuid)
+          || trackingDeletes.has(run.sessionUuid)) {
+          await updateTrackingSyncState(run.runUuid, 'pending');
+          continue;
+        }
+        let status = 'synced';
+        let message = null;
+        try {
+          const headers = { 'Content-Type': 'application/json' };
+          if (settings.key) headers.Authorization = `Bearer ${settings.key}`;
+          const response = await fetch(`${settings.url}/api/eye-tracking/runs`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(formatConvexRun(run, session)),
+            redirect: 'error',
+            signal: AbortSignal.timeout(45000),
+          });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const body = await response.json();
+          if (body.ok !== true || body.runUuid !== run.runUuid
+            || !['inserted', 'duplicate'].includes(body.status)) throw new Error('Invalid Convex response');
+        } catch (error) {
+          status = navigator.onLine === false ? 'pending' : 'error';
+          message = error.message || String(error);
+        }
+        await updateTrackingSyncState(run.runUuid, status, message);
+      }
+    }
+  } catch (error) {
+    reportTrackingStorageError(error);
+  } finally {
+    trackingSyncActive = false;
+    renderTrackingSyncStatus();
+  }
+}
+
+function renderTrackingSyncStatus() {
+  const pill = $('tracking-sync-btn');
+  if (!pill) return;
+  const statuses = [...trackingSyncStates.values()];
+  const pending = statuses.filter(status => status !== 'synced').length;
+  const [failed, saving, loading, queued, synced, local] = ({
+    'zh-CN': ['本地存储失败', '正在保存', '正在读取', '待同步', '已同步', '本地已存'],
+    en: ['Local save failed', 'Saving', 'Loading', 'Pending', 'Synced', 'Saved locally'],
+    ja: ['ローカル保存失敗', '保存中', '読み込み中', '同期待ち', '同期済み', 'ローカル保存済み'],
+  })[State.language];
+  pill.textContent = trackingStorageError ? failed
+    : pendingLocalWrites.size ? saving
+    : !trackingStorageReady ? loading
+    : trackingSyncSettings.url && pending ? `${queued} ${pending}`
+    : trackingSyncSettings.url && statuses.length ? synced : local;
+  pill.title = trackingStorageError || 'Convex';
+  pill.dataset.error = String(!!trackingStorageError || statuses.includes('error'));
+}
+
+function bindTrackingSync() {
+  const dialog = $('tracking-sync-dialog');
+  const form = $('tracking-sync-form');
+  const url = $('tracking-sync-url');
+  const key = $('tracking-sync-key');
+  const error = $('tracking-sync-error');
+  try {
+    const saved = JSON.parse(localStorage.getItem(trackingSyncSettingsKey) || '{}');
+    trackingSyncSettings = { url: normalizeConvexSiteUrl(saved.url || ''), key: saved.key || '' };
+  } catch (_) {}
+  $('tracking-sync-btn').addEventListener('click', () => {
+    url.value = trackingSyncSettings.url;
+    key.value = trackingSyncSettings.key;
+    error.textContent = trackingStorageError || trackingSyncErrors.values().next().value || '';
+    dialog.showModal();
+  });
+  $('tracking-sync-close').addEventListener('click', () => dialog.close());
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    try {
+      const settings = { url: normalizeConvexSiteUrl(url.value), key: key.value.trim() };
+      localStorage.setItem(trackingSyncSettingsKey, JSON.stringify(settings));
+      trackingSyncSettings = settings;
+      dialog.close();
+      if (!trackingStorageReady) await restoreTrackingRecords();
+      await Promise.all([...pendingLocalWrites].map(([id, entry]) => flushTrackingRecord(id, entry)));
+      if (!pendingLocalWrites.size) trackingStorageError = '';
+      updateHomeDataSummary();
+      renderTrackingSyncStatus();
+      void syncTrackingRuns();
+    } catch (failure) {
+      error.textContent = failure.message;
+      if (!dialog.open) dialog.showModal();
+    }
+  });
+  window.addEventListener('online', () => void syncTrackingRuns());
+  renderTrackingSyncStatus();
+  void syncTrackingRuns();
+}
+
+function normalizeConvexSiteUrl(value) {
+  if (!value.trim()) return '';
+  const url = new URL(value.trim());
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if ((url.protocol !== 'https:' && !(local && url.protocol === 'http:')) ||
+      url.username || url.password || url.search || url.hash || url.pathname !== '/') {
+    throw new Error('Enter a Convex Site origin (https://…convex.site)');
+  }
+  return url.origin;
+}
+
 function createCalibrationSession() {
-  State.calibrationSessionSeq += 1;
   const now = new Date().toISOString();
   const enteredName = EL.participantIdInput.value.trim();
+  State.calibrationSessionSeq += 1;
   const participantLabel = enteredName || `未命名参与者-${State.calibrationSessionSeq}`;
   const usedIds = new Set(State.calibrationSessions.map(session => session.id));
   let participantId = participantLabel;
@@ -1011,11 +1677,12 @@ function createCalibrationSession() {
     suffix += 1;
   }
   const session = {
+    sessionUuid: createTrackingUuid(),
     id: participantId,
     label: participantLabel,
     calibratedAt: now,
     coordinateSystem: 'a4-landscape-paper',
-    a4Plane: State.currentA4Plane ? { ...State.currentA4Plane } : null,
+    a4Plane: State.experimentMode === 'paper' ? { ...State.currentA4Plane } : null,
     paperSizeMm: { ...A4_SIZE_MM },
     runs: [],
   };
@@ -1051,6 +1718,7 @@ function updateHomeDataSummary() {
 function findRunRecord(targetRun = State.currentReportRun) {
   if (!targetRun) return null;
   const records = getAllTrackingRuns();
+  if (targetRun.runUuid) return records.find(record => record.run.runUuid === targetRun.runUuid) || null;
   const exact = records.find(record => record.run === targetRun);
   if (exact) return exact;
 
@@ -1119,31 +1787,56 @@ function refreshDataWorkbenchAfterMutation() {
   updateHomeDataSummary();
 }
 
-function deleteCurrentParticipant() {
-  const sessionIndex = State.calibrationSessions.findIndex(session => session.id === State.selectedSessionId);
+async function deleteCurrentParticipant() {
+  const removed = State.calibrationSessions.find(session => session.id === State.selectedSessionId);
+  if (!removed || !confirmTrackingDeletion('确认删除当前参与者及其全部记录？此操作无法撤销。')) return;
+  try {
+    await removeTrackingRecords(removed.sessionUuid);
+  } catch (error) {
+    reportTrackingStorageError(error);
+    return;
+  }
+  const sessionIndex = State.calibrationSessions.indexOf(removed);
   if (sessionIndex < 0) return;
-  if (!window.confirm(localizeText('确认删除当前参与者及其全部记录？此操作无法撤销。'))) return;
-
-  const [removed] = State.calibrationSessions.splice(sessionIndex, 1);
+  State.calibrationSessions.splice(sessionIndex, 1);
   if (State.calibrationSession?.id === removed.id) {
     State.calibrationSession = null;
     State.calibrationDone = false;
+    State.calibratedMode = null;
+    refreshCalibrationStatus();
   }
   const nextSession = State.calibrationSessions[Math.min(sessionIndex, State.calibrationSessions.length - 1)] || null;
-  applyCurrentDataSelection(nextSession);
+  if (State.selectedSessionId === removed.id) applyCurrentDataSelection(nextSession);
   refreshDataWorkbenchAfterMutation();
 }
 
-function deleteCurrentRun() {
+function confirmTrackingDeletion(message) {
+  const cloudNote = {
+    'zh-CN': '已上传或正在上传的云端记录不会删除。',
+    en: 'Cloud copies already uploaded or in flight are not deleted.',
+    ja: 'アップロード済み、または送信中のクラウドデータは削除されません。',
+  };
+  return window.confirm(`${localizeText(message)}\n${cloudNote[State.language] || cloudNote.en}`);
+}
+
+async function deleteCurrentRun() {
   const session = State.calibrationSessions.find(item => item.id === State.selectedSessionId);
   if (!session || !State.currentReportRun) return;
-  const runIndex = session.runs.findIndex(run => run === State.currentReportRun || run.id === State.currentReportRun.id);
-  if (runIndex < 0) return;
-  if (!window.confirm(localizeText('确认删除当前记录？此操作无法撤销。'))) return;
+  const runUuid = State.currentReportRun.runUuid;
+  if (!session.runs.some(run => run.runUuid === runUuid)
+    || !confirmTrackingDeletion('确认删除当前记录？此操作无法撤销。')) return;
+  try {
+    await removeTrackingRecords(session.sessionUuid, runUuid);
+  } catch (error) {
+    reportTrackingStorageError(error);
+    return;
+  }
 
+  const runIndex = session.runs.findIndex(run => run.runUuid === runUuid);
+  if (runIndex < 0) return;
   session.runs.splice(runIndex, 1);
   const nextRun = session.runs[Math.min(runIndex, session.runs.length - 1)] || null;
-  applyCurrentDataSelection(session, nextRun);
+  if (State.currentReportRun?.runUuid === runUuid) applyCurrentDataSelection(session, nextRun);
   refreshDataWorkbenchAfterMutation();
 }
 
@@ -1183,6 +1876,7 @@ function setReportMode(mode = 'single') {
 }
 
 function renderDataWorkbench() {
+  renderExperimentControls();
   updateHomeDataSummary();
   EL.participantCount.textContent = State.calibrationSessions.length;
   EL.participantList.innerHTML = '';
@@ -1233,7 +1927,7 @@ function renderDataWorkbench() {
     item.type = 'button';
     item.className = `data-item${run === State.currentReportRun ? ' active' : ''}`;
     item.innerHTML = `
-      <span class="data-item-title">${index + 1}. ${escapeHtml(run.image.name)}</span>
+      <span class="data-item-title">${index + 1}. ${escapeHtml(run.image.name)}<span class="run-mode-badge">${modeLabel(run.mode)}</span></span>
       <span class="data-item-meta">${run.points.length} 点 · ${run.duration.toFixed(1)} s · ${formatDateTime(run.startedAt)}</span>
     `;
     item.addEventListener('click', () => selectRun(session.id, run.id));
@@ -1324,6 +2018,25 @@ function getCalibrationA4Plane() {
   return createA4PlaneRect(headerH, 0);
 }
 
+function getScreenA4Plane() {
+  const verticalMargin = Math.min(104, window.innerHeight * 0.25);
+  const width = Math.min(Math.max(1, window.innerWidth - 32), (window.innerHeight - 2 * verticalMargin) * A4_ASPECT);
+  const height = width / A4_ASPECT;
+  return {
+    left: (window.innerWidth - width) / 2,
+    top: (window.innerHeight - height) / 2,
+    width,
+    height,
+    paperWidthMm: A4_SIZE_MM.width,
+    paperHeightMm: A4_SIZE_MM.height,
+  };
+}
+
+function getDisplayedTrackingPlane() {
+  const { left, top, width, height } = EL.trackingImage.getBoundingClientRect();
+  return { left, top, width, height, paperWidthMm: A4_SIZE_MM.width, paperHeightMm: A4_SIZE_MM.height };
+}
+
 function setElementToA4Plane(el, plane) {
   if (!el || !plane) return;
   el.style.left = `${plane.left}px`;
@@ -1369,6 +2082,7 @@ function wait(ms) {
 function resetTrackingAvailability(text = '摄像头已关闭，请重新校准后开始追踪') {
   State.webgazerReady = false;
   State.calibrationDone = false;
+  State.calibratedMode = null;
   State.isTracking = false;
   State.activeCameraDeviceId = '';
 
@@ -1640,29 +2354,37 @@ async function initWebGazer() {
   try {
     // 注册 gaze listener——此函数只记录数据，不含任何模拟逻辑
     webgazer.setGazeListener((data, clock) => {
-      if (!data) return;
-      const x = data.x, y = data.y;
+      const calibrating = isCalibrationScreenActive();
+      const tracking = State.isTracking && !EL.trackingScreen.classList.contains('hidden');
+      if (!calibrating && !tracking) return;
+      if (!gazeJumpGate.accept(data, window.innerWidth, window.innerHeight)) return;
+      const { x: rawX, y: rawY } = data;
+      const raw = { x: rawX, y: rawY };
+      const point = tracking && State.calibratedMode === State.experimentMode
+        ? State.gazeCorrection?.(raw) ?? raw : raw;
+      const { x, y } = gazeFilter.filter(point.x, point.y, performance.now());
 
       // 校准界面：实时视线光标
-      if (!EL.calibScreen.classList.contains('hidden')) {
+      if (calibrating) {
         moveCursor(EL.gazeCursor, x, y);
       }
       // 追踪界面：视线光标 + 数据采集
-      if (!EL.trackingScreen.classList.contains('hidden')) {
-        moveCursor(EL.gazeCursorTracking, x, y);
-        if (State.isTracking) {
-          const paperPoint = virtualScreenToA4(x, y, getActiveA4Plane());
-          State.gazeHistory.push({
-            x,
-            y,
-            a4X: paperPoint.x,
-            a4Y: paperPoint.y,
-            a4Xmm: paperPoint.xMm,
-            a4Ymm: paperPoint.yMm,
-            onPaper: paperPoint.onPaper,
-            timestamp: clock,
-          });
-        }
+      if (tracking) {
+        if (State.experimentMode === 'paper') moveCursor(EL.gazeCursorTracking, x, y);
+        const plane = State.experimentMode === 'screen' ? getDisplayedTrackingPlane() : getActiveA4Plane();
+        const paperPoint = virtualScreenToA4(x, y, plane);
+        State.gazeHistory.push({
+          x,
+          y,
+          rawX,
+          rawY,
+          a4X: paperPoint.x,
+          a4Y: paperPoint.y,
+          a4Xmm: paperPoint.xMm,
+          a4Ymm: paperPoint.yMm,
+          onPaper: paperPoint.onPaper,
+          timestamp: clock,
+        });
       }
     });
 
@@ -1705,7 +2427,7 @@ function buildCalibrationPoints() {
   State.calibPoints = [];
   State.currentCalibIndex = 0;
   State.calibrationRecording = false;
-  State.currentA4Plane = getCalibrationA4Plane();
+  State.currentA4Plane = State.experimentMode === 'screen' ? getScreenA4Plane() : getCalibrationA4Plane();
   setElementToA4Plane(EL.calibPaperFrame, State.currentA4Plane);
 
   CALIB_POSITIONS.forEach((pos, i) => {
@@ -1735,6 +2457,7 @@ function buildCalibrationPoints() {
       a4Y: pos.y,
       clicks: 0,
       done: false,
+      predictions: [],
     };
     State.calibPoints.push(pointData);
 
@@ -1782,23 +2505,37 @@ async function resetWebGazerCalibrationData() {
 
 async function recordWebGazerCalibrationSamples(point) {
   disableWebGazerMouseCalibration();
+  const samples = [];
+  const width = window.innerWidth, height = window.innerHeight;
+  const started = performance.now();
 
   for (let i = 0; i < CALIBRATION_SAMPLES_PER_CONFIRM; i++) {
+    if (!isCalibrationScreenActive() || State.calibPoints[State.currentCalibIndex] !== point) return null;
     try {
-      if (typeof webgazer.getCurrentPrediction === 'function') {
-        await webgazer.getCurrentPrediction();
+      const prediction = await webgazer.getCurrentPrediction();
+      if (!isCalibrationScreenActive() || State.calibPoints[State.currentCalibIndex] !== point) return null;
+      if (isPlausibleGaze(prediction, width, height)) {
+        const { x, y } = prediction;
+        const consistent = samples.length < 3 || Math.hypot(
+          x - gazeMedian(samples.map(p => p.x)), y - gazeMedian(samples.map(p => p.y))
+        ) <= Math.max(48, 0.07 * Math.hypot(width, height));
+        samples.push({ x, y });
+        if (consistent) webgazer.recordScreenPosition(point.x, point.y, 'click');
+      } else if (!prediction && !State.calibPoints.some(p => p.predictions.length) && !samples.length) {
+        // WebGazer needs training data before ridge can return a prediction.
+        webgazer.recordScreenPosition(point.x, point.y, 'click');
       }
-      webgazer.recordScreenPosition(point.x, point.y, 'click');
     } catch (err) {
       console.warn('[EyeTrack] 校准样本记录失败:', err);
     }
 
     if (i < CALIBRATION_SAMPLES_PER_CONFIRM - 1) {
-      await wait(CALIBRATION_SAMPLE_INTERVAL_MS);
+      await wait(Math.max(0, started + (i + 1) * CALIBRATION_SAMPLE_INTERVAL_MS - performance.now()));
     }
   }
 
   disableWebGazerMouseCalibration();
+  return summarizeCalibrationBurst(samples, width, height);
 }
 
 async function confirmCurrentCalibrationPoint() {
@@ -1813,7 +2550,14 @@ async function recordCalibrationPoint(index) {
 
   State.calibrationRecording = true;
   try {
-    await recordWebGazerCalibrationSamples(point);
+    const burst = await recordWebGazerCalibrationSamples(point);
+    if (!isCalibrationScreenActive() || State.calibPoints[index] !== point) return;
+    if (!burst) {
+      EL.calibStatusText.textContent = '视线不稳定，请重试';
+      return;
+    }
+    EL.calibStatusText.textContent = State.experimentMode === 'screen' ? '屏幕校准' : '校准进行中';
+    point.predictions.push(burst);
 
     point.clicks++;
 
@@ -1826,6 +2570,17 @@ async function recordCalibrationPoint(index) {
     prog.textContent = `${point.clicks}/${CLICKS_PER_POINT}`;
 
     if (point.clicks >= CLICKS_PER_POINT) {
+      const inliers = point.predictions.flatMap(p => p.inliers);
+      const predX = gazeMedian(inliers.map(p => p.x));
+      const predY = gazeMedian(inliers.map(p => p.y));
+      const radii = inliers.map(p => Math.hypot(p.x - predX, p.y - predY));
+      const radius = gazeMedian(radii);
+      point.prediction = {
+        predX,
+        predY,
+        madPx: gazeMedian(radii.map(r => Math.abs(r - radius))),
+        count: inliers.length,
+      };
       point.done = true;
       point.el.classList.add('done');
       point.el.style.transform = 'translate(-50%,-50%) scale(1)';
@@ -1833,16 +2588,16 @@ async function recordCalibrationPoint(index) {
       updateCalibProgress();
 
       const next = State.calibPoints.findIndex((p, j) => j > index && !p.done);
-      if (next !== -1) {
-        setTimeout(() => activateCalibPoint(next), 350);
-      } else {
-        setTimeout(onCalibrationComplete, 700);
-      }
+      setTimeout(() => {
+        if (!isCalibrationScreenActive() || State.calibPoints[index] !== point) return;
+        if (next !== -1) activateCalibPoint(next);
+        else onCalibrationComplete();
+      }, next !== -1 ? 350 : 700);
     } else {
       updateCalibProgress();
     }
   } finally {
-    State.calibrationRecording = false;
+    if (State.calibPoints[index] === point) State.calibrationRecording = false;
   }
 }
 
@@ -1897,25 +2652,29 @@ function updateCalibProgress() {
 }
 
 function onCalibrationComplete() {
+  if (!isCalibrationScreenActive() || State.calibPoints.length !== CALIB_POSITIONS.length
+      || !State.calibPoints.every(point => point.done)) return;
+  const points = State.calibPoints;
+  const mode = State.experimentMode;
+  const { correct, quality } = calibrateResidual(points, window.innerWidth, window.innerHeight, mode);
   EL.calibStatusText.textContent = '校准完成！';
   EL.calibProgressFill.style.background = 'linear-gradient(90deg, #d3ad3f, #b9c64b, #83963a)';
 
   setTimeout(() => {
+    if (!isCalibrationScreenActive() || State.calibPoints !== points || State.experimentMode !== mode) return;
     createCalibrationSession();
+    State.gazeCorrection = correct;
+    State.calibrationSession.calibrationQuality = {
+      ...quality,
+      points: points.map(({ x, y, prediction }) => ({ targetX: x, targetY: y, ...prediction })),
+    };
+    void persistTrackingRecord(State.calibrationSession);
     State.calibrationDone = true;
+    State.calibratedMode = State.experimentMode;
     EL.gazeCursor.classList.add('hidden');
     showScreen(EL.homeScreen);
-
-    // 更新首页状态
-    EL.calibStatusIndicator.className = 'status-indicator status-success';
-    EL.calibStatusLabel.textContent   = `${State.calibrationSession.label} 校准完成`;
-    EL.startCalibBtn.textContent      = '重新校准';
-
-    if (State.selectedImageId) {
-      enableTrackButton();
-    } else {
-      setTrackStatus('status-pending', '请选择图片以开始追踪');
-    }
+    refreshCalibrationStatus();
+    renderExperimentControls();
   }, 1000);
 }
 
@@ -1925,6 +2684,13 @@ function initializeBuiltinImages() {
     ...image,
     size: 0,
   }));
+  EXPERIMENT_ROUNDS.forEach((_, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.append(document.createTextNode(''), document.createElement('span'));
+    button.addEventListener('click', () => selectExperimentRound(index + 1));
+    $('experiment-rounds').appendChild(button);
+  });
   selectImage(State.selectedImageId || State.uploadedImages[0]?.id);
 }
 
@@ -1936,11 +2702,8 @@ function selectImage(id) {
   State.uploadedImageSrc = image.src;
   renderImageGallery();
 
-  if (State.calibrationDone) {
-    enableTrackButton();
-  } else {
-    setTrackStatus('status-pending', `已选择「${image.name}」${image.conditionLabel}，请先完成校准`);
-  }
+  refreshCalibrationStatus();
+  renderExperimentControls();
 }
 
 function renderImageGallery() {
@@ -2064,13 +2827,22 @@ async function beginCalibrationScreen() {
   if (State.calibrationScreenStarting) return;
   State.calibrationScreenStarting = true;
   try {
+    State.calibrationDone = false;
+    State.gazeCorrection = null;
+    State.calibPoints = [];
+    resetGazeStability();
     stopCameraAdjustmentPreview();
     try { webgazer.resume(); } catch (_) {}
     disableWebGazerMouseCalibration();
+    const screenMode = State.experimentMode === 'screen';
+    EL.calibScreen.classList.toggle('screen-experiment', screenMode);
+    EL.calibScreen.querySelector('.calib-hint').textContent = screenMode
+      ? '注视屏幕上的亮点，每点按空格、Enter、0 或单击确认 3 次。'
+      : '参与者注视打印校准纸上的当前编号点；操作员按 Space / Enter / 0，或单击鼠标左键确认当前点 3 次';
     showScreen(EL.calibScreen);
     EL.calibStatusText.textContent = '正在重置旧校准数据…';
     await resetWebGazerCalibrationData();
-    EL.calibStatusText.textContent = '校准进行中';
+    EL.calibStatusText.textContent = screenMode ? '屏幕校准' : '校准进行中';
     buildCalibrationPoints();
     EL.gazeCursor.classList.remove('hidden');
     disableWebGazerMouseCalibration();
@@ -2084,45 +2856,88 @@ function setTrackStatus(cls, text) {
   EL.trackStatusIndicator.querySelector('span:last-child').textContent = text;
 }
 
+function isCalibrationValid() {
+  if (!State.calibrationDone || State.calibratedMode !== State.experimentMode
+      || State.calibrationSession?.label !== EL.participantIdInput.value.trim()) return false;
+  if (State.experimentMode === 'paper') return true;
+  const current = getScreenA4Plane();
+  const calibrated = State.currentA4Plane;
+  return ['left', 'top', 'width', 'height'].every(key => current[key] === calibrated?.[key]);
+}
+
+function refreshCalibrationStatus() {
+  const ready = isCalibrationValid();
+  const needsCalibration = !ready && State.calibratedMode;
+  const error = State.calibrationSession?.calibrationQuality?.meanErrorPx;
+  EL.calibStatusIndicator.className = `status-indicator ${ready ? 'status-success' : 'status-pending'}`;
+  EL.calibStatusLabel.textContent = ready
+    ? (Number.isFinite(error) ? `已校准 · 误差 ${Math.round(error)}px` : `${State.calibrationSession.label} 校准完成`)
+    : needsCalibration ? '请为当前模式重新校准' : '未校准';
+  EL.startCalibBtn.textContent = ready || needsCalibration ? '重新校准' : '选择摄像头并校准';
+  if (ready && getSelectedImage()) {
+    enableTrackButton();
+  } else {
+    EL.startTrackBtn.disabled = true;
+    EL.startTrackBtn.className = 'btn btn-secondary';
+    setTrackStatus('status-pending', ready ? '请选择图片以开始追踪' : '请先完成校准');
+  }
+}
+
 function enableTrackButton() {
   EL.startTrackBtn.disabled = false;
   EL.startTrackBtn.className = 'btn btn-primary';
   const image = getSelectedImage();
   const name = image ? `「${image.name}」` : '当前图像';
   const runCount = State.calibrationSession ? State.calibrationSession.runs.length : 0;
-  const sessionText = State.calibrationSession ? `${State.calibrationSession.label} · 打印标识校准 · 已记录 ${runCount} 次` : '已校准';
+  const sessionText = State.calibrationSession
+    ? `${State.calibrationSession.label} · ${State.experimentMode === 'screen' ? '屏幕校准' : '打印标识校准'} · 已记录 ${runCount} 次`
+    : '已校准';
   setTrackStatus('status-active', `${sessionText} · ${name}可开始追踪`);
 }
 
 function prepareTrackingPaperPlane(imageSrc) {
-  const plane = getActiveA4Plane();
-  State.currentA4Plane = plane;
+  const screenMode = State.experimentMode === 'screen';
+  const plane = screenMode ? getScreenA4Plane() : getActiveA4Plane();
+  EL.trackingScreen.classList.toggle('screen-experiment', screenMode);
+  State.trackingPlane = plane;
   setElementToA4Plane(EL.trackingPaperPlane, plane);
   EL.trackingImage.src = imageSrc;
   EL.gazeCursorTracking.classList.add('hidden');
 }
 
 // ─── 眼动追踪 ──────────────────────────────────────────────────
-function startTracking() {
+async function startTracking() {
+  if (State.isTracking || State.trackingImageLoading) return;
   if (!State.webgazerReady) {
     alert('眼动追踪引擎尚未就绪，请等待初始化完成。');
     return;
   }
-  if (!State.calibrationDone || !State.calibrationSession) {
+  if (!isCalibrationValid()) {
     alert('请先完成一次校准。');
     return;
   }
-  if (!State.uploadedImageSrc) {
-    alert('请先选择要分析的图像。');
-    return;
-  }
-
   const image = getSelectedImage();
   if (!image) {
     alert('请先选择要分析的图像。');
     return;
   }
 
+  if (State.experimentMode === 'screen') {
+    State.trackingImageLoading = true;
+    try {
+      EL.trackingImage.src = image.src;
+      await EL.trackingImage.decode();
+    } catch (_) {
+      alert('无法载入追踪图像。');
+      return;
+    } finally {
+      State.trackingImageLoading = false;
+    }
+    if (State.experimentMode !== 'screen' || getSelectedImage() !== image || !isCalibrationValid()
+        || EL.homeScreen.classList.contains('hidden')) return;
+  }
+
+  resetGazeStability();
   State.gazeHistory     = [];
   State.isTracking      = true;
   State.trackingStartTime = Date.now();
@@ -2141,18 +2956,20 @@ function startTracking() {
   // WebGazer 在 begin() 后持续运行，这里只需恢复（如果暂停过）
   try { webgazer.resume(); } catch (_) {}
 
-  prepareTrackingPaperPlane(State.uploadedImageSrc);
+  prepareTrackingPaperPlane(image.src);
   showScreen(EL.trackingScreen);
+  if (State.experimentMode === 'screen') State.trackingPlane = getDisplayedTrackingPlane();
 }
 
 function stopTracking() {
+  if (!State.isTracking) return;
   State.isTracking = false;
   const duration = (Date.now() - State.trackingStartTime) / 1000;
   const run = storeTrackingRun(duration);
 
   // 同一校准会话下会连续观看多张图，因此这里只暂停采集，不清除校准。
   try { webgazer.pause(); } catch (_) {}
-  enableTrackButton();
+  refreshCalibrationStatus();
 
   showDataScreen(run);
 }
@@ -2160,8 +2977,16 @@ function stopTracking() {
 function storeTrackingRun(duration) {
   const session = State.calibrationSession;
   const image = State.trackingImage || getSelectedImage();
+  const stimulus = EXPERIMENT_ROUNDS.find(round => round.imageId === image.id);
   const run = {
-    id: `trial-${session.runs.length + 1}`,
+    id: uniquifySessionRunIds([...session.runs, { id: `trial-${session.runs.length + 1}` }]).at(-1).id,
+    runUuid: createTrackingUuid(),
+    sessionUuid: session.sessionUuid,
+    mode: State.experimentMode,
+    calibrationQuality: session.calibrationQuality,
+    roundIndex: getRoundIndex(State.experimentMode, image.id),
+    plant: stimulus?.plant ?? null,
+    designVersion: stimulus?.designVersion ?? null,
     startedAt: State.trackingStartedAt,
     endedAt: new Date().toISOString(),
     duration,
@@ -2175,12 +3000,14 @@ function storeTrackingRun(duration) {
     },
     imageSrc: image.src,
     coordinateSystem: 'a4-landscape-paper',
-    a4Plane: State.calibrationSession?.a4Plane ? { ...State.calibrationSession.a4Plane } : { ...getActiveA4Plane() },
+    a4Plane: { ...State.trackingPlane },
     paperSizeMm: { ...A4_SIZE_MM },
     points: State.gazeHistory.map((point, index) => ({
       index: index + 1,
       x: point.x,
       y: point.y,
+      rawX: point.rawX,
+      rawY: point.rawY,
       a4X: point.a4X,
       a4Y: point.a4Y,
       a4Xmm: point.a4Xmm,
@@ -2191,6 +3018,7 @@ function storeTrackingRun(duration) {
   };
 
   session.runs.push(run);
+  void persistTrackingRecord(session, run);
   State.currentReportRun = run;
   State.gazeHistory = run.points;
   State.uploadedImageSrc = run.imageSrc;
@@ -3813,7 +4641,7 @@ function exportAnalysisJSON() {
   const snapshot = State.latestAnalysisSnapshot || createAnalysisSnapshot();
   if (!snapshot.overall.runs) { alert('暂无可导出的分析数据'); return; }
   downloadBlob(
-    `eye_tracking_analysis_${new Date().toISOString().replace(/[:.]/g, '-')}.json`,
+    `eye_tracking_analysis_${new Date().toISOString().replace(/[:.]/g, '-')}_${createTrackingUuid().slice(0, 8)}.json`,
     JSON.stringify(snapshot, null, 2),
     'application/json;charset=utf-8;'
   );
@@ -4220,7 +5048,7 @@ async function exportCurrentParticipantFolder() {
         folder,
       }, null, 2);
       await writeDirectoryFile(root, 'last-participant-export.json', lastParticipantExport, 'application/json;charset=utf-8');
-      await writeDirectoryFile(root, `last-participant-export_${exportContext.timestamp}.json`, lastParticipantExport, 'application/json;charset=utf-8');
+      await writeDirectoryFile(root, `last-participant-export_${exportContext.timestamp}_${createTrackingUuid().slice(0, 8)}.json`, lastParticipantExport, 'application/json;charset=utf-8');
     } finally {
       State.reportCorrectionMode = originalCorrectionMode;
     }
@@ -4247,6 +5075,7 @@ async function exportAllArchiveFolder() {
         });
       }
       const archivePayload = JSON.stringify(createArchivePayload(), null, 2);
+      const jsonEdition = `${exportContext.timestamp}_${createTrackingUuid().slice(0, 8)}`;
       const allRecordsCsv = buildCsv(getAllTrackingRuns());
       const manifestPayload = JSON.stringify({
         schema: 'sign-visual-attention-full-archive',
@@ -4262,11 +5091,11 @@ async function exportAllArchiveFolder() {
         })),
       }, null, 2);
       await writeDirectoryFile(root, 'archive.json', archivePayload, 'application/json;charset=utf-8');
-      await writeDirectoryFile(root, `archive_${exportContext.timestamp}.json`, archivePayload, 'application/json;charset=utf-8');
+      await writeDirectoryFile(root, `archive_${jsonEdition}.json`, archivePayload, 'application/json;charset=utf-8');
       await writeDirectoryFile(root, 'all-records.csv', allRecordsCsv, 'text/csv;charset=utf-8');
       await writeDirectoryFile(root, `all-records_${exportContext.timestamp}.csv`, allRecordsCsv, 'text/csv;charset=utf-8');
       await writeDirectoryFile(root, 'manifest.json', manifestPayload, 'application/json;charset=utf-8');
-      await writeDirectoryFile(root, `manifest_${exportContext.timestamp}.json`, manifestPayload, 'application/json;charset=utf-8');
+      await writeDirectoryFile(root, `manifest_${jsonEdition}.json`, manifestPayload, 'application/json;charset=utf-8');
       State.archiveDirty = false;
       State.archiveUnloadPrompted = false;
     } finally {
@@ -4770,6 +5599,7 @@ function saveCorrectedVersion() {
   const versionNo = existingVersions + 1;
   const correctedRun = {
     ...sourceRun,
+    runUuid: createTrackingUuid(),
     id: createCorrectedVersionId(record.session, sourceRun),
     startedAt: sourceRun.startedAt,
     endedAt: new Date().toISOString(),
@@ -4803,6 +5633,7 @@ function saveCorrectedVersion() {
   const sourceIndex = record.session.runs.findIndex(run => run === sourceRun || run.id === sourceRun.id);
   if (sourceIndex >= 0) record.session.runs.splice(sourceIndex + 1, 0, correctedRun);
   else record.session.runs.push(correctedRun);
+  void persistTrackingRecord(record.session, correctedRun);
   State.selectedSessionId = record.session.id;
   State.currentReportRun = correctedRun;
   State.gazeHistory = correctedRun.points;
@@ -5043,7 +5874,7 @@ function exportArchive() {
 
 function getArchiveFilename(date = new Date()) {
   const participantName = getArchiveParticipantName();
-  return `${safeFileName(participantName)}-${formatExportTimestamp(date)}-sign-visual-attention.json`;
+  return `${safeFileName(participantName)}-${formatExportTimestamp(date)}-sign-visual-attention-${createTrackingUuid().slice(0, 8)}.json`;
 }
 
 function getArchiveParticipantName() {
@@ -5079,17 +5910,21 @@ async function importArchiveFiles(fileList, sourceInput = EL.importArchiveInput)
   try {
     const loaded = await Promise.all(files.map(readArchiveFile));
     const sessions = loaded.flatMap(({ archive, fileName }) => {
+      if (sourceInput === EL.importArchiveFolderInput
+        && !Array.isArray(archive?.sessions) && !Array.isArray(archive)) return [];
       const normalized = normalizeImportedSessions(archive);
       if (!normalized.length) throw new Error(`${fileName}: 存档中没有可用的参与者数据`);
       return normalized;
     });
+    if (!sessions.length) throw new Error('存档中没有可用的参与者数据');
 
-    const imported = uniquifyImportedSessionIds(sessions);
-    State.calibrationSessions.push(...imported);
-    State.calibrationSessionSeq = Math.max(State.calibrationSessionSeq, State.calibrationSessions.length);
-    State.calibrationSession = State.calibrationDone ? State.calibrationSession : null;
-    State.selectedSessionId = imported[0].id;
-    State.currentReportRun = imported[0].runs[0] || null;
+    const stored = await addTrackingRecords(sessions.map(session => ({ session, runs: session.runs })));
+    mergeTrackingRecords(stored);
+    rememberTrackingRows(stored.flatMap(entry => entry.runs));
+    void syncTrackingRuns();
+    const imported = State.calibrationSessions.find(session => session.sessionUuid === stored[0].session.sessionUuid);
+    State.selectedSessionId = imported.id;
+    State.currentReportRun = imported.runs[0] || null;
     State.gazeHistory = State.currentReportRun ? State.currentReportRun.points : [];
     State.uploadedImageSrc = State.currentReportRun ? State.currentReportRun.imageSrc : null;
     updateHomeDataSummary();
@@ -5131,14 +5966,19 @@ function normalizeImportedSessions(archive) {
 
   return sessions.map((session, sessionIndex) => {
     const id = String(session.id || `imported-participant-${sessionIndex + 1}`);
+    const sessionUuid = session.sessionUuid ?? session.runs?.[0]?.sessionUuid ?? createTrackingUuid();
+    const calibratedAt = session.calibratedAt || archive.exportedAt || new Date().toISOString();
     return {
       id,
+      sessionUuid,
       label: String(session.label || id),
-      calibratedAt: session.calibratedAt || archive.exportedAt || new Date().toISOString(),
+      calibratedAt,
+      calibrationQuality: session.calibrationQuality,
       coordinateSystem: session.coordinateSystem || 'screen',
       a4Plane: normalizeA4Plane(session.a4Plane),
       paperSizeMm: normalizePaperSize(session.paperSizeMm),
       runs: uniquifySessionRunIds((Array.isArray(session.runs) ? session.runs : []).map((run, runIndex) => {
+        if (!Array.isArray(run.points)) throw new Error('Invalid tracking run: points must be an array');
         const rawImage = {
           id: String(run.image?.id || `image-${runIndex + 1}`),
           name: String(run.image?.name || `image-${runIndex + 1}`),
@@ -5150,7 +5990,14 @@ function normalizeImportedSessions(archive) {
         const conditionMeta = getImageConditionMeta(rawImage);
         return {
           id: String(run.id || `trial-${runIndex + 1}`),
-          startedAt: run.startedAt || '',
+          runUuid: run.runUuid ?? createTrackingUuid(),
+          sessionUuid: run.sessionUuid ?? sessionUuid,
+          mode: run.mode === 'screen' ? 'screen' : 'paper',
+          calibrationQuality: run.calibrationQuality,
+          roundIndex: Number.isInteger(run.roundIndex) && run.roundIndex >= 1 && run.roundIndex <= 4 ? run.roundIndex : null,
+          plant: typeof run.plant === 'string' ? run.plant : null,
+          designVersion: run.designVersion === 'A' || run.designVersion === 'B' ? run.designVersion : null,
+          startedAt: run.startedAt || calibratedAt,
           endedAt: run.endedAt || '',
           duration: Number(run.duration) || 0,
           image: {
@@ -5171,6 +6018,8 @@ function normalizeImportedSessions(archive) {
             index: Number(point.index) || pointIndex + 1,
             x: Number(point.x) || 0,
             y: Number(point.y) || 0,
+            rawX: Number.isFinite(point.rawX) ? point.rawX : undefined,
+            rawY: Number.isFinite(point.rawY) ? point.rawY : undefined,
             a4X: point.a4X == null ? undefined : clamp01(Number(point.a4X) || 0),
             a4Y: point.a4Y == null ? undefined : clamp01(Number(point.a4Y) || 0),
             a4Xmm: point.a4Xmm == null ? undefined : Number(point.a4Xmm) || 0,
@@ -5239,14 +6088,14 @@ function safeFileName(value) {
 }
 
 function shouldPromptBeforeUnload() {
-  return State.archiveDirty && !State.archiveUnloadPrompted && getAllTrackingRuns().length > 0;
+  return pendingLocalWrites.size > 0;
 }
 
 function handleBeforeUnload(event) {
   if (!shouldPromptBeforeUnload()) return;
   State.archiveUnloadPrompted = true;
   event.preventDefault();
-  event.returnValue = '当前追踪数据可能尚未导出存档，请确认是否已经存档。';
+  event.returnValue = '当前追踪数据尚未保存到本地。';
   return event.returnValue;
 }
 
@@ -5254,6 +6103,8 @@ function handleBeforeUnload(event) {
 function bindEvents() {
   EL.languageSelect?.addEventListener('change', () => {
     applyLanguage(EL.languageSelect.value);
+    renderTrackingSyncStatus();
+    renderExperimentControls();
     updateHomeDataSummary();
     updateManualCorrectionPanel();
     updateAnalysisDashboard();
@@ -5267,6 +6118,17 @@ function bindEvents() {
   });
 
   // 校准
+  document.querySelectorAll('[data-experiment-mode]').forEach(button => {
+    button.addEventListener('click', () => setExperimentMode(button.dataset.experimentMode));
+  });
+  EL.participantIdInput.addEventListener('input', () => {
+    if (State.calibrationSession && State.calibrationSession.label !== EL.participantIdInput.value.trim()) {
+      State.calibrationSession = null;
+      State.calibrationDone = false;
+      State.calibratedMode = null;
+      selectExperimentRound(1);
+    }
+  });
   EL.startCalibBtn.addEventListener('click', startCalibrationFromHome);
   EL.cameraDeviceSelect.addEventListener('change', handleCameraDeviceChange);
   EL.cameraRefreshBtn.addEventListener('click', refreshCameraDevices);
@@ -5284,10 +6146,7 @@ function bindEvents() {
   });
 
   // 开始追踪
-  EL.startTrackBtn.addEventListener('click', () => {
-    if (!State.uploadedImageSrc) { alert('请先选择图像'); return; }
-    startTracking();
-  });
+  EL.startTrackBtn.addEventListener('click', startTracking);
 
   EL.openDataBtn.addEventListener('click', () => showDataScreen());
   EL.importArchiveHomeBtn.addEventListener('click', () => EL.importArchiveInput.click());
@@ -5296,6 +6155,11 @@ function bindEvents() {
 
   // 停止追踪
   EL.stopTrackingBtn.addEventListener('click', stopTracking);
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !State.isTracking || State.experimentMode !== 'screen') return;
+    event.preventDefault();
+    stopTracking();
+  });
 
   // 校准页键盘确认：Space / Enter / 0
   document.addEventListener('keydown', handlePreCalibrationStepKeydown);
@@ -5388,10 +6252,18 @@ function bindEvents() {
   EL.exportAnalysisFigureBtn.addEventListener('click', exportAnalysisFigure);
 
   // 返回首页
+  $('next-round-btn').addEventListener('click', () => {
+    const index = getNextRoundIndex();
+    if (!index) return;
+    selectExperimentRound(index);
+    EL.backHomeBtn.click();
+    (isCalibrationValid() ? EL.startTrackBtn : EL.startCalibBtn).focus();
+  });
   EL.backHomeBtn.addEventListener('click', () => {
     stopGazePlayback(false);
     updateHomeDataSummary();
     showScreen(EL.homeScreen);
+    refreshCalibrationStatus();
   });
 
   // 导出
@@ -5407,6 +6279,7 @@ function bindEvents() {
 
   // 窗口缩放时重绘报告
   window.addEventListener('resize', () => {
+    if (!EL.homeScreen.classList.contains('hidden') && State.experimentMode === 'screen') refreshCalibrationStatus();
     if (EL.reportScreen.classList.contains('hidden')) return;
     if (!State.currentReportRun) return;
     stopGazePlayback(false);
@@ -5418,7 +6291,7 @@ function bindEvents() {
 }
 
 // ─── 入口 ─────────────────────────────────────────────────────
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   // 默认直接进入主界面；只有开始校准时才请求摄像头权限。
   startLanguageObserver();
   hideModal(EL.loadingOverlay);
@@ -5429,6 +6302,15 @@ document.addEventListener('DOMContentLoaded', () => {
   updateAnalysisDashboard();
   restoreExportDirectoryHandle();
 
+  try {
+    await restoreTrackingRecords();
+    updateHomeDataSummary();
+    updateAnalysisDashboard();
+  } catch (error) {
+    reportTrackingStorageError(error);
+  }
+  bindTrackingSync();
   bindEvents();
   applyLanguage(State.language);
+  renderTrackingSyncStatus();
 });
