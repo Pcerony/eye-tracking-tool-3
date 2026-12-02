@@ -110,7 +110,8 @@ select:focus-visible {
   flex: 1 1 180px;
   padding: 3px;
   gap: 2px;
-  background: var(--bg-soft);
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 6px;
 }
 
@@ -444,6 +445,13 @@ select:focus-visible {
 /* ===========================
    Home
 =========================== */
+#home-screen {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
 .site-header {
   position: sticky;
   top: 0;
@@ -452,10 +460,13 @@ select:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  min-height: 56px;
-  padding: 8px 32px;
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: none;
+  height: 60px;
+  padding: 0 clamp(24px, 3vw, 48px);
   border-bottom: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--bg);
 }
 
 .logo {
@@ -535,31 +546,40 @@ select:focus-visible {
 }
 
 .home-main {
-  width: min(1220px, calc(100% - 48px));
-  margin: 0 auto;
-  padding: 44px 0 56px;
+  flex: 1;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
 }
 
 .home-cards {
+  flex: 1;
+  width: 100%;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr) minmax(0, 1fr);
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 0;
 }
 
 .home-card {
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
   gap: 16px;
   min-width: 0;
-  padding: 28px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
+  padding: clamp(32px, 4vh, 56px) clamp(28px, 3.5vw, 56px);
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
 }
+
+.home-card + .home-card { border-left: 1px solid var(--border); }
 
 .card-number {
   color: var(--text-secondary);
-  font: 650 13px/1 var(--font-mono);
+  font: 650 12px/1 var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -572,9 +592,10 @@ select:focus-visible {
 .card-title {
   margin-bottom: 18px;
   color: var(--text-primary);
-  font-size: 18px;
+  font-size: 22px;
   font-weight: 760;
   line-height: 1.35;
+  letter-spacing: 0;
 }
 
 .participant-field {
@@ -623,6 +644,8 @@ select:focus-visible {
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+  align-content: end;
+  min-height: 57px;
   padding-top: 16px;
   border-top: 1px solid var(--border);
 }
@@ -662,7 +685,9 @@ select:focus-visible {
 .data-card-summary strong {
   display: block;
   color: var(--text-primary);
-  font-size: 22px;
+  font-size: 32px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
   line-height: 1.1;
 }
 
@@ -710,6 +735,11 @@ select:focus-visible {
 .status-success .status-dot,
 .status-active .status-dot {
   opacity: 0.8;
+}
+
+#external-image-btn,
+.image-gallery {
+  max-width: max(480px, 66vh);
 }
 
 .image-gallery {
@@ -2162,19 +2192,25 @@ select:focus-visible {
   .analysis-summary-grid { grid-template-columns: repeat(3, 1fr); }
 }
 
-@media (max-width: 900px) {
+@media (min-width: 961px) and (max-width: 1280px) {
+  .card-footer { min-height: 109px; }
+}
+
+@media (max-width: 960px) {
   .site-header {
+    height: auto;
+    min-height: 60px;
     padding: 8px 16px;
     gap: 8px 16px;
     flex-wrap: wrap;
   }
 
-  .home-main {
-    width: min(100% - 32px, 1440px);
-    padding: 38px 0 58px;
-  }
-
   .home-cards { grid-template-columns: 1fr; }
+
+  .home-card + .home-card {
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
 
   .card-footer {
     align-items: stretch;
