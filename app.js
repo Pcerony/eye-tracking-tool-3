@@ -1847,8 +1847,8 @@ function getCalibrationA4Plane() {
 }
 
 function getScreenA4Plane() {
-  const verticalMargin = Math.min(104, window.innerHeight * 0.25);
-  const width = Math.min(Math.max(1, window.innerWidth - 32), (window.innerHeight - 2 * verticalMargin) * A4_ASPECT);
+  const margin = 12;
+  const width = Math.min(Math.max(1, window.innerWidth - margin * 2), Math.max(1, window.innerHeight - margin * 2) * A4_ASPECT);
   const height = width / A4_ASPECT;
   return {
     left: (window.innerWidth - width) / 2,

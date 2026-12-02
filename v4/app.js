@@ -1853,8 +1853,8 @@ function getCalibrationA4Plane() {
 }
 
 function getScreenA4Plane() {
-  const verticalMargin = Math.min(104, window.innerHeight * 0.25);
-  const width = Math.min(Math.max(1, window.innerWidth - 32), (window.innerHeight - 2 * verticalMargin) * A4_ASPECT);
+  const margin = 12;
+  const width = Math.min(Math.max(1, window.innerWidth - margin * 2), Math.max(1, window.innerHeight - margin * 2) * A4_ASPECT);
   const height = width / A4_ASPECT;
   return {
     left: (window.innerWidth - width) / 2,
@@ -2290,6 +2290,9 @@ async function recordCalibrationPoint(index) {
 
     if (point.clicks >= CLICKS_PER_POINT) {
       point.done = true;
+      if (State.calibPoints.filter(p => p.done).length >= 4) {
+        try { irisTracker.model = IrisEngine.fitRidge(irisTracker.samples); } catch (_) {}
+      }
       point.el.classList.add('done');
       point.el.style.transform = 'translate(-50%,-50%) scale(1)';
       prog.textContent = '';
