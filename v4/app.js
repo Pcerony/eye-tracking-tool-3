@@ -13,6 +13,7 @@ const I18N_TEXT = {
   en: {
     '纸质模式': 'Paper Mode',
     '屏幕模式': 'Screen Mode',
+    '随机顺序': 'Randomize Order',
     '纸质': 'Paper',
     '屏幕': 'Screen',
     '实验模式': 'Experiment mode',
@@ -315,6 +316,7 @@ const I18N_TEXT = {
   ja: {
     '纸质模式': '紙モード',
     '屏幕模式': '画面モード',
+    '随机顺序': '順序をランダム化',
     '纸质': '紙',
     '屏幕': '画面',
     '实验模式': '実験モード',
@@ -824,6 +826,7 @@ const State = {
   irisTrackerReady: false,   // WebGazer + 摄像头完全就绪
   calibrationDone: false,
   experimentMode: 'paper',
+  experimentRounds: buildExperimentRounds('paper', 'a1'),
   calibratedMode: null,
   trackingPlane: null,
   trackingImageLoading: false,
@@ -1023,41 +1026,62 @@ const BUILTIN_IMAGES = [
   { id: 'b1', name: 'b1', group: 'B', condition: 'control', conditionLabel: '对照组', src: '../B1.png' },
   { id: 'b2', name: 'b2', group: 'B', condition: 'experiment', conditionLabel: '实验组', src: '../B2.png' },
 ];
-const EXPERIMENT_ROUNDS = [
-  { imageId: 'a1', mode: 'paper', plant: 'Bougainvillea', designVersion: 'A' },
-  { imageId: 'a2', mode: 'paper', plant: 'Sennichikobou', designVersion: 'B' },
-  { imageId: 'b1', mode: 'screen', plant: 'Sennichikobou', designVersion: 'A' },
-  { imageId: 'b2', mode: 'screen', plant: 'Bougainvillea', designVersion: 'B' },
-];
+function buildExperimentRounds(startMode, startImageId) {
+  const orders = {
+    a1: ['a1', 'b2', 'b1', 'a2'],
+    b2: ['b2', 'a1', 'a2', 'b1'],
+    b1: ['b1', 'a2', 'a1', 'b2'],
+    a2: ['a2', 'b1', 'b2', 'a1'],
+  };
+  const oppositeMode = startMode === 'paper' ? 'screen' : 'paper';
+  return orders[startImageId].map((imageId, index) => ({
+    mode: index < 2 ? startMode : oppositeMode,
+    imageId,
+    plant: imageId === 'a1' || imageId === 'b2' ? 'Bougainvillea' : 'Sennichikobou',
+    designVersion: imageId.endsWith('1') ? 'A' : 'B',
+  }));
+}
+
+function getActiveExperimentRounds() {
+  return State.calibrationSession?.experimentRounds ?? State.experimentRounds;
+}
+
+function updateExperimentRounds(imageId) {
+  if (getCompletedRounds().size || State.isTracking || trackingStopping) return;
+  State.experimentRounds = buildExperimentRounds(State.experimentMode, imageId);
+  if (State.calibrationSession) State.calibrationSession.experimentRounds = State.experimentRounds;
+}
 
 function modeLabel(mode) {
   return mode === 'screen' ? '屏幕' : '纸质';
 }
 
 function getRoundIndex(mode = State.experimentMode, imageId = State.selectedImageId) {
-  return EXPERIMENT_ROUNDS.findIndex(round => round.mode === mode && round.imageId === imageId) + 1 || null;
+  return getActiveExperimentRounds().findIndex(round => round.mode === mode && round.imageId === imageId) + 1 || null;
 }
 
 function getCompletedRounds() {
-  return new Set(State.calibrationSession?.runs.map(run => run.roundIndex));
+  return new Set(State.calibrationSession?.runs.map(run => run.roundIndex).filter(Number.isInteger));
 }
 
 function getNextRoundIndex() {
   const runs = State.calibrationSession?.runs;
   if (!runs?.length) return null;
   const completed = getCompletedRounds();
-  const pending = EXPERIMENT_ROUNDS.map((_, i) => i + 1).filter(index => !completed.has(index));
+  const pending = getActiveExperimentRounds().map((_, i) => i + 1).filter(index => !completed.has(index));
   return pending.find(index => index > (runs.at(-1).roundIndex || 0)) || pending[0] || null;
 }
 
 function renderExperimentControls() {
+  const rounds = getActiveExperimentRounds();
   const current = getRoundIndex();
   const completed = getCompletedRounds();
+  $('randomize-rounds-btn').disabled = completed.size > 0;
   document.querySelectorAll('[data-experiment-mode]').forEach(button => {
     button.setAttribute('aria-pressed', String(button.dataset.experimentMode === State.experimentMode));
   });
   $('experiment-rounds').querySelectorAll('button').forEach((button, i) => {
-    const round = EXPERIMENT_ROUNDS[i];
+    const round = rounds[i];
     const index = i + 1;
     const done = completed.has(index);
     const label = localizeText(modeLabel(round.mode));
@@ -1074,7 +1098,7 @@ function renderExperimentControls() {
   const nextButton = $('next-round-btn');
   nextButton.classList.toggle('hidden', !next);
   if (next) {
-    const round = EXPERIMENT_ROUNDS[next - 1];
+    const round = rounds[next - 1];
     nextButton.textContent = isCalibrationValid(round.mode)
       ? `直接开始第 ${next} 轮（${round.imageId}）`
       : `前往第 ${next} 轮（需${modeLabel(round.mode)}校准）`;
@@ -1083,15 +1107,23 @@ function renderExperimentControls() {
 
 function setExperimentMode(mode) {
   State.experimentMode = mode;
+  const image = BUILTIN_IMAGES.find(item => item.id === State.selectedImageId);
+  updateExperimentRounds(image?.id ?? State.experimentRounds[0].imageId);
   refreshCalibrationStatus();
   renderExperimentControls();
 }
 
 function selectExperimentRound(index) {
-  const round = EXPERIMENT_ROUNDS[index - 1];
+  const round = getActiveExperimentRounds()[index - 1];
   if (!round) return;
-  setExperimentMode(round.mode);
-  selectImage(round.imageId);
+  selectImage(round.imageId, round.mode);
+}
+
+function randomizeExperimentRounds() {
+  if (getCompletedRounds().size || State.isTracking || trackingStopping) return;
+  const mode = Math.random() < 0.5 ? 'paper' : 'screen';
+  const image = BUILTIN_IMAGES[Math.floor(Math.random() * BUILTIN_IMAGES.length)];
+  selectImage(image.id, mode);
 }
 
 // ─── 显示/隐藏弹窗 ─────────────────────────────────────────────
@@ -2417,8 +2449,9 @@ function onCalibrationComplete() {
       return;
     }
     const session = State.calibrationSession;
+    const completed = getCompletedRounds().size;
     const continuing = session?.label === EL.participantIdInput.value.trim() &&
-      session.runs.length > 0 && getCompletedRounds().size < EXPERIMENT_ROUNDS.length;
+      completed > 0 && completed < getActiveExperimentRounds().length;
     if (!continuing) createCalibrationSession();
     else if (mode === 'paper') session.a4Plane = { ...State.currentA4Plane };
     const { cvErrorX, cvErrorY, lambdaX, lambdaY, weightsX, weightsY } = irisTracker.model;
@@ -2443,7 +2476,7 @@ function initializeBuiltinImages() {
     ...image,
     size: 0,
   }));
-  EXPERIMENT_ROUNDS.forEach((_, index) => {
+  getActiveExperimentRounds().forEach((_, index) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.append(document.createTextNode(''), document.createElement('span'));
@@ -2453,12 +2486,14 @@ function initializeBuiltinImages() {
   selectImage(State.selectedImageId || State.uploadedImages[0]?.id);
 }
 
-function selectImage(id) {
+function selectImage(id, mode = State.experimentMode) {
   const image = State.uploadedImages.find(item => item.id === id);
   if (!image) return;
 
+  State.experimentMode = mode;
   State.selectedImageId = image.id;
   State.uploadedImageSrc = image.src;
+  if (image.group !== 'external') updateExperimentRounds(image.id);
   renderImageGallery();
 
   refreshCalibrationStatus();
@@ -2762,7 +2797,7 @@ async function refreshRunVideoButton(run) {
 function confirmSameModeRound(run, nextIndex) {
   const modal = $('next-round-modal');
   $('next-round-summary').textContent =
-    `第 ${run.roundIndex} 轮已完成，准备进入第 ${nextIndex} 轮（${EXPERIMENT_ROUNDS[nextIndex - 1].imageId}）`;
+    `第 ${run.roundIndex} 轮已完成，准备进入第 ${nextIndex} 轮（${getActiveExperimentRounds()[nextIndex - 1].imageId}）`;
   const confirm = $('confirm-next-round-btn');
   const report = () => {
     modal.close();
@@ -2823,6 +2858,7 @@ async function startTracking() {
         || !originScreen || originScreen.classList.contains('hidden')) return;
   }
 
+  State.calibrationSession.experimentRounds = getActiveExperimentRounds();
   State.gazeHistory     = [];
   State.isTracking      = true;
   State.trackingStartTime = Date.now();
@@ -2864,7 +2900,7 @@ async function stopTracking() {
   refreshCalibrationStatus();
 
   const nextIndex = run.roundIndex + 1;
-  const next = run.roundIndex && EXPERIMENT_ROUNDS[nextIndex - 1];
+  const next = run.roundIndex && getActiveExperimentRounds()[nextIndex - 1];
   if (next?.mode === run.mode && isCalibrationValid() && !getCompletedRounds().has(nextIndex)) {
     confirmSameModeRound(run, nextIndex);
     return;
@@ -2875,7 +2911,7 @@ async function stopTracking() {
 function storeTrackingRun(duration, endedAt, video) {
   const session = State.calibrationSession;
   const image = State.trackingImage || getSelectedImage();
-  const stimulus = EXPERIMENT_ROUNDS.find(round => round.imageId === image.id);
+  const stimulus = getActiveExperimentRounds().find(round => round.imageId === image.id);
   const run = {
     id: uniquifySessionRunIds([...session.runs, { id: `trial-${session.runs.length + 1}` }]).at(-1).id,
     runUuid: createTrackingUuid(),
@@ -6039,6 +6075,7 @@ function bindEvents() {
   document.querySelectorAll('[data-experiment-mode]').forEach(button => {
     button.addEventListener('click', () => setExperimentMode(button.dataset.experimentMode));
   });
+  $('randomize-rounds-btn').addEventListener('click', randomizeExperimentRounds);
   EL.participantIdInput.addEventListener('input', () => {
     if (State.calibrationSession && State.calibrationSession.label !== EL.participantIdInput.value.trim()) {
       State.calibrationSession = null;
