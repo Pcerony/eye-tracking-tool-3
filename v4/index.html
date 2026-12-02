@@ -561,7 +561,7 @@
           <option value="ja">日本語</option>
         </select>
       </div>
-      <a href="../dist/index.html" class="header-badge" style="text-decoration:none">幻灯片展示 · dist/index.html</a>
+      <a href="../dist/index.html" class="header-badge" style="text-decoration:none">幻灯片展示</a>
       <button type="button" class="header-badge tracking-sync-btn" id="tracking-sync-btn" aria-haspopup="dialog">正在读取</button>
     </div>
   </header>
@@ -582,31 +582,26 @@
   </dialog>
 
   <main class="home-main">
-    <div class="experiment-controls">
-      <div class="experiment-modes" role="group" aria-label="实验模式">
-        <button type="button" data-experiment-mode="paper" aria-pressed="true">纸质模式</button>
-        <button type="button" data-experiment-mode="screen" aria-pressed="false">屏幕模式</button>
-        <button type="button" id="randomize-rounds-btn">随机顺序</button>
-      </div>
-      <div id="experiment-rounds" class="experiment-rounds" role="group" aria-label="实验轮次"></div>
-    </div>
     <div class="home-cards">
       <!-- 步骤1：校准 -->
       <div class="home-card" id="card-calibrate">
-        <div class="card-number">1</div>
-        <div class="card-icon-wrap calibrate-icon">
-          <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
-            <circle cx="16" cy="16" r="12" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 2"/>
-            <circle cx="16" cy="16" r="4" stroke="currentColor" stroke-width="1.5"/>
-            <path d="M16 4v4M16 24v4M4 16h4M24 16h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-          </svg>
-        </div>
+        <div class="card-number" aria-hidden="true">01</div>
         <div class="card-content">
           <h3 class="card-title">摄像头校准</h3>
           <label class="participant-field" for="participant-id-input">
             <span>参与者姓名</span>
             <input id="participant-id-input" type="text" maxlength="48" placeholder="请输入参与者姓名" autocomplete="name" required />
           </label>
+          <div class="mode-field">
+            <span id="experiment-mode-label">实验模式</span>
+            <div class="mode-actions">
+              <div class="experiment-modes" role="group" aria-labelledby="experiment-mode-label">
+                <button type="button" data-experiment-mode="paper" aria-pressed="true">纸质模式</button>
+                <button type="button" data-experiment-mode="screen" aria-pressed="false">屏幕模式</button>
+              </div>
+              <button type="button" class="btn btn-ghost" id="randomize-rounds-btn">随机顺序</button>
+            </div>
+          </div>
         </div>
         <div class="card-footer">
           <div id="calib-status-indicator" class="status-indicator status-pending">
@@ -619,14 +614,7 @@
 
       <!-- 步骤2：选择图片并追踪 -->
       <div class="home-card" id="card-track">
-        <div class="card-number">2</div>
-        <div class="card-icon-wrap track-icon">
-          <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
-            <rect x="4" y="6" width="24" height="18" rx="2" stroke="currentColor" stroke-width="1.5"/>
-            <path d="M14 14l-4 6h12l-4-5-2 3-2-4z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
-            <circle cx="21" cy="11" r="2" stroke="currentColor" stroke-width="1.2"/>
-          </svg>
-        </div>
+        <div class="card-number" aria-hidden="true">02</div>
         <div class="card-content">
           <h3 class="card-title">选择图片并追踪</h3>
 
@@ -639,25 +627,15 @@
             <span class="status-dot"></span>
             <span>请先完成校准</span>
           </div>
-          <button class="btn btn-secondary" id="start-track-btn" disabled>开始追踪</button>
+          <button class="btn btn-primary" id="start-track-btn" disabled>开始追踪</button>
         </div>
       </div>
 
       <!-- 步骤3：数据回顾与存档 -->
       <div class="home-card" id="card-data">
-        <div class="card-number">3</div>
-        <div class="card-icon-wrap data-icon">
-          <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
-            <path d="M7 8h18M7 14h18M7 20h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-            <circle cx="23" cy="22" r="4" stroke="currentColor" stroke-width="1.6"/>
-            <path d="M25.8 24.8L28 27" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-          </svg>
-        </div>
+        <div class="card-number" aria-hidden="true">03</div>
         <div class="card-content">
           <h3 class="card-title">数据回顾与存档</h3>
-          <p class="card-desc">
-            回顾参与者的所有图片追踪记录，查看热力图与轨迹图，导出单次数据、全部数据或完整存档。
-          </p>
           <div class="data-card-summary">
             <div>
               <span>当前参与者</span>
@@ -668,17 +646,8 @@
               <strong id="home-run-count">0</strong>
             </div>
           </div>
-          <div class="card-info-row">
-            <span class="info-chip">单次导出</span>
-            <span class="info-chip">全部导出</span>
-            <span class="info-chip">存档导入</span>
-          </div>
         </div>
         <div class="card-footer">
-          <div class="status-indicator status-active">
-            <span class="status-dot"></span>
-            <span>无需摄像头即可回顾</span>
-          </div>
           <div class="card-actions">
             <button class="btn btn-ghost" id="import-archive-home-btn">导入存档</button>
             <button class="btn btn-primary" id="open-data-btn">打开回顾</button>
@@ -689,9 +658,6 @@
 
   </main>
 
-  <footer class="site-footer">
-    <p>SIGN Visual Attention v4 · 基于浏览器的实时眼动追踪系统</p>
-  </footer>
 </div>
 
 <!-- Local bundle provides the FaceMesh detector only. -->

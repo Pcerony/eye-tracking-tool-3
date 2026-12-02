@@ -17,6 +17,7 @@ const I18N_TEXT = {
     '纸质': 'Paper',
     '屏幕': 'Screen',
     '实验模式': 'Experiment mode',
+    '幻灯片展示': 'Slides',
     '实验轮次': 'Experiment rounds',
     '进入下一轮': 'Next round',
     '屏幕校准': 'Screen calibration',
@@ -320,6 +321,7 @@ const I18N_TEXT = {
     '纸质': '紙',
     '屏幕': '画面',
     '实验模式': '実験モード',
+    '幻灯片展示': 'スライド',
     '实验轮次': '実験ラウンド',
     '进入下一轮': '次のラウンド',
     '屏幕校准': '画面キャリブレーション',
@@ -1080,20 +1082,22 @@ function renderExperimentControls() {
   document.querySelectorAll('[data-experiment-mode]').forEach(button => {
     button.setAttribute('aria-pressed', String(button.dataset.experimentMode === State.experimentMode));
   });
-  $('experiment-rounds').querySelectorAll('button').forEach((button, i) => {
-    const round = rounds[i];
-    const index = i + 1;
-    const done = completed.has(index);
-    const label = localizeText(modeLabel(round.mode));
-    const version = localizeText(round.designVersion === 'A' ? '简版' : '花哨版');
-    const status = localizeText(done ? '已完成' : index === current ? '当前轮次' : '待完成');
-    button.dataset.done = String(done);
-    button.setAttribute('aria-current', index === current ? 'step' : 'false');
-    button.setAttribute('aria-label', `${index}. ${label} · ${round.plant} · ${version} · ${status}`);
-    button.title = `${round.plant} · ${version}`;
-    button.firstChild.textContent = done ? `${index} ✓` : String(index);
-    button.lastChild.textContent = `${label} · ${round.imageId}`;
-  });
+  if ($('experiment-rounds')) {
+    $('experiment-rounds').querySelectorAll('button').forEach((button, i) => {
+      const round = rounds[i];
+      const index = i + 1;
+      const done = completed.has(index);
+      const label = localizeText(modeLabel(round.mode));
+      const version = localizeText(round.designVersion === 'A' ? '简版' : '花哨版');
+      const status = localizeText(done ? '已完成' : index === current ? '当前轮次' : '待完成');
+      button.dataset.done = String(done);
+      button.setAttribute('aria-current', index === current ? 'step' : 'false');
+      button.setAttribute('aria-label', `${index}. ${label} · ${round.plant} · ${version} · ${status}`);
+      button.title = `${round.plant} · ${version}`;
+      button.firstChild.textContent = done ? `${index} ✓` : String(index);
+      button.lastChild.textContent = `${label} · ${round.imageId}`;
+    });
+  }
   const next = getNextRoundIndex();
   const nextButton = $('next-round-btn');
   nextButton.classList.toggle('hidden', !next);
@@ -2476,13 +2480,15 @@ function initializeBuiltinImages() {
     ...image,
     size: 0,
   }));
-  getActiveExperimentRounds().forEach((_, index) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.append(document.createTextNode(''), document.createElement('span'));
-    button.addEventListener('click', () => selectExperimentRound(index + 1));
-    $('experiment-rounds').appendChild(button);
-  });
+  if ($('experiment-rounds')) {
+    getActiveExperimentRounds().forEach((_, index) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.append(document.createTextNode(''), document.createElement('span'));
+      button.addEventListener('click', () => selectExperimentRound(index + 1));
+      $('experiment-rounds').appendChild(button);
+    });
+  }
   selectImage(State.selectedImageId || State.uploadedImages[0]?.id);
 }
 
@@ -2508,6 +2514,7 @@ function renderImageGallery() {
     item.className = `image-thumb builtin-image-thumb${image.id === State.selectedImageId ? ' selected' : ''}`;
     item.tabIndex = 0;
     item.setAttribute('role', 'button');
+    item.setAttribute('aria-pressed', String(image.id === State.selectedImageId));
     item.setAttribute('aria-label', `选择图片 ${index + 1}: ${image.name}，${image.conditionLabel}`);
     item.addEventListener('click', () => selectImage(image.id));
     item.addEventListener('keydown', event => {
