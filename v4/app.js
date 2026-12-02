@@ -1066,14 +1066,19 @@ function renderExperimentControls() {
     button.firstChild.textContent = done ? `${index} ✓` : String(index);
     button.lastChild.textContent = `${label} · ${round.imageId}`;
   });
-  $('next-round-btn').classList.toggle('hidden', !getNextRoundIndex());
+  const next = getNextRoundIndex();
+  const nextButton = $('next-round-btn');
+  nextButton.classList.toggle('hidden', !next);
+  if (next) {
+    const round = EXPERIMENT_ROUNDS[next - 1];
+    nextButton.textContent = isCalibrationValid(round.mode)
+      ? `直接开始第 ${next} 轮（${round.imageId}）`
+      : `前往第 ${next} 轮（需${modeLabel(round.mode)}校准）`;
+  }
 }
 
 function setExperimentMode(mode) {
-  if (State.experimentMode !== mode) {
-    State.experimentMode = mode;
-    State.calibrationDone = false;
-  }
+  State.experimentMode = mode;
   refreshCalibrationStatus();
   renderExperimentControls();
 }
@@ -2566,10 +2571,10 @@ function setTrackStatus(cls, text) {
   EL.trackStatusIndicator.querySelector('span:last-child').textContent = text;
 }
 
-function isCalibrationValid() {
-  if (!State.calibrationDone || State.calibratedMode !== State.experimentMode
+function isCalibrationValid(mode = State.experimentMode) {
+  if (!State.calibrationDone || State.calibratedMode !== mode
       || State.calibrationSession?.label !== EL.participantIdInput.value.trim()) return false;
-  if (State.experimentMode === 'paper') return true;
+  if (mode === 'paper') return true;
   const current = getScreenA4Plane();
   const calibrated = State.currentA4Plane;
   return ['left', 'top', 'width', 'height'].every(key => current[key] === calibrated?.[key]);
@@ -2633,6 +2638,7 @@ async function startTracking() {
   }
 
   if (State.experimentMode === 'screen') {
+    const originScreen = EL.reportScreen.classList.contains('hidden') ? EL.homeScreen : EL.reportScreen;
     State.trackingImageLoading = true;
     try {
       EL.trackingImage.src = image.src;
@@ -2644,7 +2650,7 @@ async function startTracking() {
       State.trackingImageLoading = false;
     }
     if (State.experimentMode !== 'screen' || getSelectedImage() !== image || !isCalibrationValid()
-        || EL.homeScreen.classList.contains('hidden')) return;
+        || originScreen.classList.contains('hidden')) return;
   }
 
   State.gazeHistory     = [];
@@ -5967,8 +5973,12 @@ function bindEvents() {
     const index = getNextRoundIndex();
     if (!index) return;
     selectExperimentRound(index);
+    if (isCalibrationValid()) {
+      stopGazePlayback(false);
+      return startTracking();
+    }
     EL.backHomeBtn.click();
-    (isCalibrationValid() ? EL.startTrackBtn : EL.startCalibBtn).focus();
+    EL.startCalibBtn.focus();
   });
   EL.backHomeBtn.addEventListener('click', () => {
     stopGazePlayback(false);
@@ -5992,6 +6002,7 @@ function bindEvents() {
   window.addEventListener('resize', () => {
     if (!EL.homeScreen.classList.contains('hidden') && State.experimentMode === 'screen') refreshCalibrationStatus();
     if (EL.reportScreen.classList.contains('hidden')) return;
+    renderExperimentControls();
     if (!State.currentReportRun) return;
     stopGazePlayback(false);
     if (EL.tabHeatmap.classList.contains('active')) drawHeatmap();
