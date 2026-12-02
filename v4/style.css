@@ -368,6 +368,7 @@ dialog[open],
   transform: translate(50%, -50%) rotate(90deg);
 }
 
+#head-still-start-modal,
 #next-round-modal {
   width: min(460px, calc(100% - 32px));
   margin: auto;
@@ -379,6 +380,7 @@ dialog[open],
   box-shadow: var(--shadow-lg);
 }
 
+#head-still-start-modal::backdrop,
 #next-round-modal::backdrop { background: rgba(15, 23, 42, 0.55); }
 #next-round-summary { margin-bottom: 12px; }
 
@@ -2412,6 +2414,7 @@ dialog[open],
 }
 
 .modal-card,
+#head-still-start-modal,
 #next-round-modal,
 #tracking-sync-dialog {
   padding: 0;

@@ -16,6 +16,7 @@ const I18N_TEXT = {
     '随机顺序': 'Randomize Order',
     '起始标识': 'Starting sign',
     '请勿移动头部': 'Please keep your head still',
+    '从现在开始，请勿移动头部，直到屏幕四周的黄色光带消失。': 'From now on, please do not move your head until the yellow border disappears.',
     '纸质': 'Paper',
     '屏幕': 'Screen',
     '实验模式': 'Experiment mode',
@@ -324,6 +325,7 @@ const I18N_TEXT = {
     '随机顺序': '順序をランダム化',
     '起始标识': '開始サイン',
     '请勿移动头部': '頭を動かさないでください',
+    '从现在开始，请勿移动头部，直到屏幕四周的黄色光带消失。': 'これより、画面周囲の黄色い光が消えるまで頭を動かさないでください。',
     '纸质': '紙',
     '屏幕': '画面',
     '实验模式': '実験モード',
@@ -839,6 +841,7 @@ const State = {
   experimentMode: 'paper',
   experimentRounds: buildExperimentRounds('paper', 'a1'),
   calibratedMode: null,
+  headStillMode: null,
   trackingPlane: null,
   trackingImageLoading: false,
   isTracking: false,
@@ -1717,6 +1720,7 @@ async function deleteCurrentParticipant() {
     State.calibrationSession = null;
     State.calibrationDone = false;
     State.calibratedMode = null;
+    State.headStillMode = null;
     refreshCalibrationStatus();
   }
   const nextSession = State.calibrationSessions[Math.min(sessionIndex, State.calibrationSessions.length - 1)] || null;
@@ -1907,8 +1911,8 @@ function clamp01(value) {
 function createA4PlaneRect(topOffset = 0, bottomOffset = 0) {
   const sideMargin = Math.max(24, Math.min(72, window.innerWidth * 0.06));
   const verticalMargin = 28;
-  const availableW = Math.max(240, window.innerWidth - sideMargin * 2);
-  const availableH = Math.max(320, window.innerHeight - topOffset - bottomOffset - verticalMargin * 2);
+  const availableW = Math.max(1, window.innerWidth - sideMargin * 2);
+  const availableH = Math.max(1, window.innerHeight - topOffset - bottomOffset - verticalMargin * 2);
   let width = Math.min(availableW, availableH * A4_ASPECT);
   let height = width / A4_ASPECT;
 
@@ -1995,9 +1999,11 @@ function wait(ms) {
 }
 
 function resetTrackingAvailability(text = '摄像头已关闭，请重新校准后开始追踪') {
+  $('head-still-start-modal').close();
   State.irisTrackerReady = false;
   State.calibrationDone = false;
   State.calibratedMode = null;
+  State.headStillMode = null;
   State.isTracking = false;
   State.activeCameraDeviceId = '';
   updateHeadStillPerimeter();
@@ -2322,9 +2328,10 @@ function buildCalibrationPoints() {
     const { innerWidth: width, innerHeight: height } = window;
     const headerH = document.getElementById('calibration-header')?.offsetHeight ?? 90;
     const top = Math.max(headerH + 24, height * 0.08);
-    const bottom = height * 0.93;
+    const bottom = Math.min(height * 0.93, height - 42);
     const middle = top < height * 0.50 ? height * 0.50 : (top + bottom) / 2;
-    const grid = [top, middle, bottom].flatMap(y => [0.08, 0.50, 0.92].map(x => ({ x: x * width, y })));
+    const left = Math.max(width * 0.08, 42);
+    const grid = [top, middle, bottom].flatMap(y => [left, width / 2, width - left].map(x => ({ x, y })));
     targets = [0, 8, 2, 6, 4, 1, 7, 3, 5].map(index => grid[index]);
   }
 
@@ -2502,7 +2509,7 @@ function handlePreCalibrationStepKeydown(event) {
   if (isCameraAdjustScreenActive()) {
     event.preventDefault();
     event.stopImmediatePropagation();
-    beginCalibrationScreen();
+    showHeadStillStartModal();
   }
 }
 
@@ -2793,6 +2800,19 @@ function beginCameraAdjustmentScreen() {
   }
 }
 
+function showHeadStillStartModal() {
+  const modal = $('head-still-start-modal');
+  if (!modal.open) modal.showModal();
+}
+
+function confirmHeadStillStart() {
+  const modal = $('head-still-start-modal');
+  if (!modal.open) return;
+  modal.close();
+  State.headStillMode = State.experimentMode;
+  void beginCalibrationScreen();
+}
+
 async function beginCalibrationScreen() {
   if (State.calibrationScreenStarting) return;
   State.calibrationScreenStarting = true;
@@ -2832,14 +2852,7 @@ function isCalibrationValid(mode = State.experimentMode) {
 }
 
 function updateHeadStillPerimeter() {
-  const mode = State.calibratedMode;
-  const calibrating = [EL.cameraSelectScreen, EL.cameraAdjustScreen, EL.calibScreen]
-    .some(screen => !screen.classList.contains('hidden'));
-  const completed = getCompletedRounds();
-  const pendingInMode = getActiveExperimentRounds()
-    .some((round, index) => round.mode === mode && !completed.has(index + 1));
-  $('head-still-perimeter').classList.toggle('hidden',
-    calibrating || !mode || !pendingInMode || !isCalibrationValid(mode));
+  $('head-still-perimeter').classList.toggle('hidden', !State.headStillMode);
 }
 
 function refreshCalibrationStatus() {
@@ -3155,6 +3168,11 @@ function storeTrackingRun(duration, endedAt, video) {
     saveRunVideo(run.runUuid, video);
   }
   session.runs.push(run);
+  if (run.roundIndex && run.mode === State.headStillMode) {
+    const completed = getCompletedRounds();
+    if (getActiveExperimentRounds().every((round, index) =>
+      round.mode !== run.mode || completed.has(index + 1))) State.headStillMode = null;
+  }
   updateHeadStillPerimeter();
   void persistTrackingRecord(session, run);
   State.currentReportRun = run;
@@ -6299,6 +6317,8 @@ function bindEvents() {
       State.calibrationSession = null;
       State.calibrationDone = false;
       State.calibratedMode = null;
+      State.headStillMode = null;
+      updateHeadStillPerimeter();
       selectExperimentRound(1);
     }
   });
@@ -6307,8 +6327,14 @@ function bindEvents() {
   EL.cameraRefreshBtn.addEventListener('click', refreshCameraDevices);
   EL.cameraSelectContinueBtn.addEventListener('click', handleCameraSelectContinue);
   EL.cameraSelectBackBtn.addEventListener('click', returnHomeFromCameraFlow);
-  EL.cameraAdjustContinueBtn.addEventListener('click', beginCalibrationScreen);
+  EL.cameraAdjustContinueBtn.addEventListener('click', showHeadStillStartModal);
   EL.cameraAdjustBackBtn.addEventListener('click', returnHomeFromCameraFlow);
+  $('confirm-head-still-btn').addEventListener('click', confirmHeadStillStart);
+  $('cancel-head-still-btn').addEventListener('click', returnHomeFromCameraFlow);
+  $('head-still-start-modal').addEventListener('cancel', event => {
+    event.preventDefault();
+    returnHomeFromCameraFlow();
+  });
 
   // 开始追踪
   EL.startTrackBtn.addEventListener('click', startTracking);
@@ -6329,6 +6355,7 @@ function bindEvents() {
   });
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
+    if ($('head-still-start-modal').open) return;
     if (EL.loadingOverlay.classList.contains('active') || EL.errorModal.classList.contains('active')
         || isCalibrationScreenActive() || isCameraSelectScreenActive() || isCameraAdjustScreenActive()) {
       event.preventDefault();
@@ -6492,6 +6519,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   hideModal(EL.errorModal);
   showScreen(EL.homeScreen);
   initializeBuiltinImages();
+  applyLanguage(State.language);
   updateHomeDataSummary();
   updateAnalysisDashboard();
   restoreExportDirectoryHandle();
@@ -6505,6 +6533,5 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   bindTrackingSync();
   bindEvents();
-  applyLanguage(State.language);
   renderTrackingSyncStatus();
 });

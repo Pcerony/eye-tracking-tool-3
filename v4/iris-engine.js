@@ -37,7 +37,7 @@
       const [o, n, u, l, p] = [outer, inner, upper, lower, iris].map(get);
       const width = distance(o, n);
       const height = vertical(l, u);
-      if (!(width > 0 && height / width >= 0.14)) return null;
+      if (!(width > 0 && height / width >= 0.10)) return null;
       const socket = mid(o, n);
       return [horizontal(p, socket) / width, vertical(p, socket) / iod];
     });
