@@ -275,6 +275,16 @@ select:focus-visible {
 
 .modal-overlay.active .modal-card { transform: translateY(0); }
 
+#loading-overlay:not(.active),
+#error-modal:not(.active) { visibility: hidden; }
+
+.camera-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .head-still-notice {
   display: inline-block;
   padding: 4px 10px;

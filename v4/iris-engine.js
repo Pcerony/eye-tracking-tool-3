@@ -165,6 +165,38 @@
     }
   }
 
+  const stopMediaStream = stream => stream.getTracks().forEach(track => track.stop());
+
+  // The browser and detector promises cannot be aborted directly.
+  function waitForCameraStep(operation, signal, name, disposeLate = () => {}) {
+    return new Promise((resolve, reject) => {
+      if (signal.aborted) { reject(signal.reason); return; }
+      let abandoned = false;
+      const cleanup = () => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', abort);
+      };
+      const fail = error => {
+        abandoned = true;
+        cleanup();
+        reject(error);
+      };
+      const abort = () => fail(signal.reason);
+      const timer = setTimeout(() => fail(new DOMException(`${name} timed out after 20 seconds`, 'TimeoutError')), 20000);
+      signal.addEventListener('abort', abort, { once: true });
+      Promise.resolve().then(() => {
+        if (!abandoned) return operation();
+      }).then(value => {
+        cleanup();
+        if (abandoned) return value == null ? undefined : disposeLate(value);
+        resolve(value);
+      }, error => {
+        cleanup();
+        reject(error);
+      }).catch(console.warn);
+    });
+  }
+
   class IrisTracker {
     constructor() {
       this.reset();
@@ -182,23 +214,28 @@
     }
 
     async begin(constraints, listener, onError) {
-      const session = {};
+      this.end();
+      const session = { startup: new AbortController() };
+      const { signal } = session.startup;
       this.session = session;
       try {
         const bundle = root.webgazer;
         bundle.params.faceMeshSolutionPath = new URL('../mediapipe/face_mesh/', document.baseURI).href;
-        session.stream = await navigator.mediaDevices.getUserMedia(constraints);
-        if (this.session !== session) throw new Error('Camera startup cancelled');
+        const stream = await waitForCameraStep(
+          () => navigator.mediaDevices.getUserMedia(constraints), signal, 'Camera access', stopMediaStream);
+        session.stream = stream;
+        signal.throwIfAborted();
         const video = session.video = document.createElement('video');
         video.id = 'webgazerVideoFeed'; // Existing camera-adjustment preview lookup.
         video.muted = video.playsInline = true;
         video.style.cssText = 'position:fixed;left:-10000px;width:1px;height:1px;';
         document.body.append(video);
         video.srcObject = session.stream;
-        await video.play();
-        const detector = session.detector = await new bundle.tracker.TFFaceMesh().init();
+        await waitForCameraStep(() => video.play(), signal, 'Camera playback');
+        const detector = session.detector = await waitForCameraStep(
+          () => new bundle.tracker.TFFaceMesh().init(), signal, 'FaceMesh initialization', value => value.dispose());
+        signal.throwIfAborted();
         detector.faceMeshSolution.setOptions({ refineLandmarks: true });
-        if (this.session !== session) throw new Error('Camera startup cancelled');
         const frame = async now => {
           if (!session.running || this.session !== session) return;
           const generation = session.generation;
@@ -214,7 +251,7 @@
             }
             schedule();
           } catch (error) {
-            if (this.session === session) onError(error);
+            if (session.running && this.session === session && generation === session.generation) onError(error);
           }
         };
         const schedule = () => {
@@ -255,6 +292,7 @@
       if (!s) return;
       s.running = false;
       this.latest = null;
+      if (s.frame == null) return;
       if (s.video?.cancelVideoFrameCallback) s.video.cancelVideoFrameCallback(s.frame);
       else cancelAnimationFrame(s.frame);
     }
@@ -262,6 +300,7 @@
     end() {
       const s = this.session;
       if (!s) return;
+      s.startup.abort();
       this.pause();
       this.session = null;
       this.reset();
@@ -269,7 +308,8 @@
     }
 
     dispose(s) {
-      s.stream?.getTracks().forEach(track => track.stop());
+      if (s.stream) stopMediaStream(s.stream);
+      s.stream = null;
       if (s.video) {
         s.video.srcObject = null;
         s.video.remove();
@@ -280,7 +320,7 @@
     }
   }
 
-  const api = { extractFeatures, fitRidge, OneEuro, IrisTracker };
+  const api = { extractFeatures, fitRidge, OneEuro, IrisTracker, waitForCameraStep, stopMediaStream };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.IrisEngine = api;
 })(globalThis);

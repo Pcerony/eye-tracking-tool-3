@@ -1,7 +1,7 @@
 /* ============================================================
    app.js — 眼动追踪工具核心逻辑（真实摄像头版本）
    绝对不使用任何鼠标模拟 / 降级模式。
-   WebGazer 初始化失败 → 显示错误弹窗，禁止继续操作。
+   摄像头初始化失败后可以重试或返回首页。
 ============================================================ */
 
 'use strict';
@@ -45,6 +45,8 @@ const I18N_TEXT = {
     '页面需通过 HTTPS 或 localhost 访问': 'Open this page through HTTPS or localhost.',
     '请确保环境光线充足、面部正对摄像头': 'Keep the face centered and the lighting sufficient.',
     '重试初始化': 'Retry Initialization',
+    '取消并返回首页': 'Cancel and Return Home',
+    '取消校准': 'Cancel Calibration',
     '摄像头选择': 'Camera Selection',
     '流畅摄像头选择': 'Smooth Camera Selection',
     '选择用于眼动追踪的摄像头': 'Select the camera for eye tracking',
@@ -349,6 +351,8 @@ const I18N_TEXT = {
     '页面需通过 HTTPS 或 localhost 访问': 'ページは HTTPS または localhost 経由で開いてください。',
     '请确保环境光线充足、面部正对摄像头': '十分な明るさを確保し、顔をカメラの正面に向けてください。',
     '重试初始化': '初期化を再試行',
+    '取消并返回首页': 'キャンセルしてホームへ戻る',
+    '取消校准': 'キャリブレーションを中止',
     '摄像头选择': 'カメラ選択',
     '流畅摄像头选择': 'スムーズなカメラ選択',
     '选择用于眼动追踪的摄像头': '視線追跡に使用するカメラを選択',
@@ -881,10 +885,13 @@ const EL = {
   languageSelect:  $('language-select'),
   loadingOverlay:  $('loading-overlay'),
   loadingStatus:   $('loading-status'),
+  cancelLoadingBtn: $('cancel-loading-btn'),
   errorModal:      $('error-modal'),
   errorMessage:    $('error-message'),
   errorDetail:     $('error-detail'),
   retryInitBtn:    $('retry-init-btn'),
+  errorBackHomeBtn: $('error-back-home-btn'),
+  cancelCalibBtn: $('cancel-calib-btn'),
   academicBatchModal: $('academic-batch-modal'),
   academicBatchSummary: $('academic-batch-summary'),
   academicBatchList: $('academic-batch-list'),
@@ -1147,6 +1154,7 @@ function showError(msg, detail = '') {
   EL.errorMessage.textContent = msg;
   EL.errorDetail.textContent  = detail ? `错误详情：${detail}` : '';
   showModal(EL.errorModal);
+  EL.errorBackHomeBtn.focus();
 }
 
 // Eye tracking persistence
@@ -1991,15 +1999,43 @@ function stopCameraStream() {
   State.activeCameraDeviceId = '';
 }
 
+let cameraPreviewRequest;
+let cameraFlowGeneration = 0;
+
 function stopCameraSelectPreview() {
+  cameraPreviewRequest?.abort();
+  cameraPreviewRequest = null;
   if (State.cameraSelectPreviewStream) {
-    State.cameraSelectPreviewStream.getTracks().forEach(track => track.stop());
+    IrisEngine.stopMediaStream(State.cameraSelectPreviewStream);
   }
   State.cameraSelectPreviewStream = null;
   if (EL.cameraSelectVideo) {
     EL.cameraSelectVideo.pause();
     EL.cameraSelectVideo.srcObject = null;
   }
+}
+
+function newCameraPreviewRequest() {
+  stopCameraSelectPreview();
+  cameraPreviewRequest = new AbortController();
+  return cameraPreviewRequest.signal;
+}
+
+function returnHomeFromCameraFlow() {
+  cameraFlowGeneration++;
+  stopCameraSelectPreview();
+  stopCameraAdjustmentPreview();
+  stopCameraStream();
+  State.cameraSelectContinuing = false;
+  State.calibrationScreenStarting = false;
+  State.calibrationRecording = false;
+  State.calibPoints = [];
+  resetTrackingAvailability();
+  hideModal(EL.loadingOverlay);
+  hideModal(EL.errorModal);
+  showScreen(EL.homeScreen);
+  updateHomeDataSummary();
+  EL.startCalibBtn.focus();
 }
 
 function getCameraConstraints(deviceId = State.selectedCameraDeviceId) {
@@ -2036,6 +2072,7 @@ function populateCameraDeviceSelect() {
 }
 
 async function refreshCameraDevices() {
+  if (!isCameraSelectScreenActive() || State.cameraSelectContinuing) return false;
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !navigator.mediaDevices.enumerateDevices) {
     showError(
       '您的浏览器不支持摄像头选择',
@@ -2044,13 +2081,18 @@ async function refreshCameraDevices() {
     return false;
   }
 
+  const signal = newCameraPreviewRequest();
   EL.cameraSelectStatus.textContent = '正在请求摄像头权限…';
 
   try {
-    const permissionStream = await navigator.mediaDevices.getUserMedia({ video: true });
-    permissionStream.getTracks().forEach(track => track.stop());
+    const permissionStream = await IrisEngine.waitForCameraStep(
+      () => navigator.mediaDevices.getUserMedia({ video: true }), signal, 'Camera permission', IrisEngine.stopMediaStream);
+    IrisEngine.stopMediaStream(permissionStream);
+    signal.throwIfAborted();
 
-    const devices = await navigator.mediaDevices.enumerateDevices();
+    const devices = await IrisEngine.waitForCameraStep(
+      () => navigator.mediaDevices.enumerateDevices(), signal, 'Camera discovery');
+    signal.throwIfAborted();
     State.cameraDevices = devices.filter(device => device.kind === 'videoinput');
     populateCameraDeviceSelect();
 
@@ -2060,25 +2102,33 @@ async function refreshCameraDevices() {
     }
 
     EL.cameraSelectStatus.textContent = `检测到 ${State.cameraDevices.length} 个摄像头`;
-    await startCameraSelectPreview(State.selectedCameraDeviceId);
-    return true;
+    return await startCameraSelectPreview(State.selectedCameraDeviceId, signal);
   } catch (err) {
-    handleCameraAccessError(err, '无法读取摄像头列表');
+    if (!signal.aborted) handleCameraAccessError(err, '无法读取摄像头列表');
     return false;
   }
 }
 
-async function startCameraSelectPreview(deviceId) {
-  stopCameraSelectPreview();
-  if (!deviceId) return;
+async function startCameraSelectPreview(deviceId, signal = newCameraPreviewRequest()) {
+  if (!deviceId) return false;
 
   try {
-    const stream = await navigator.mediaDevices.getUserMedia(getCameraConstraints(deviceId));
+    const stream = await IrisEngine.waitForCameraStep(
+      () => navigator.mediaDevices.getUserMedia(getCameraConstraints(deviceId)), signal, 'Camera preview', IrisEngine.stopMediaStream);
+    if (signal.aborted) {
+      IrisEngine.stopMediaStream(stream);
+      return false;
+    }
     State.cameraSelectPreviewStream = stream;
     EL.cameraSelectVideo.srcObject = stream;
-    await EL.cameraSelectVideo.play();
+    await IrisEngine.waitForCameraStep(() => EL.cameraSelectVideo.play(), signal, 'Camera preview playback');
+    return !signal.aborted;
   } catch (err) {
-    handleCameraAccessError(err, '无法预览所选摄像头');
+    if (!signal.aborted) {
+      stopCameraSelectPreview();
+      handleCameraAccessError(err, '无法预览所选摄像头');
+    }
+    return false;
   }
 }
 
@@ -2107,6 +2157,7 @@ function stopCameraAdjustmentPreview() {
 }
 
 function syncCameraAdjustmentPreview() {
+  if (!isCameraAdjustScreenActive()) return false;
   const sourceVideo = document.getElementById('webgazerVideoFeed');
   const stream = sourceVideo && sourceVideo.srcObject;
 
@@ -2120,6 +2171,7 @@ function syncCameraAdjustmentPreview() {
   }
 
   EL.cameraAdjustVideo.play().catch(() => {
+    if (EL.cameraAdjustVideo.srcObject !== stream) return;
     EL.cameraAdjustStatus.textContent = '请点击预览区域或继续按钮以激活摄像头画面';
   });
   EL.cameraAdjustStatus.textContent = '请让双眼位于画面中央，并保持面部清晰可见';
@@ -2147,7 +2199,7 @@ function isCameraAdjustScreenActive() {
 }
 
 // ─── MediaPipe iris tracker───────────────────
-async function initIrisTracker() {
+async function initIrisTracker(generation) {
   if (State.irisTrackerReady && State.activeCameraDeviceId === State.selectedCameraDeviceId) return true;
   if (State.irisTrackerReady && State.activeCameraDeviceId !== State.selectedCameraDeviceId) {
     stopCameraStream();
@@ -2200,19 +2252,23 @@ async function initIrisTracker() {
         });
       }
     }, error => {
+      if (generation !== cameraFlowGeneration) return;
+      if (State.isTracking) void stopTracking({ interrupted: true });
+      State.calibPoints = [];
+      State.calibrationRecording = false;
       stopCameraStream();
       resetTrackingAvailability();
       showError('眼动追踪引擎启动失败，请确认摄像头正常并重试。', String(error));
     });
 
+    if (generation !== cameraFlowGeneration) return false;
     State.irisTrackerReady = true;
     State.activeCameraDeviceId = State.selectedCameraDeviceId;
-    hideModal(EL.loadingOverlay);
-    showScreen(EL.homeScreen);
     console.log('[EyeTrack] Iris tracker ready，摄像头已就绪');
     return true;
 
   } catch (err) {
+    if (generation !== cameraFlowGeneration) return false;
     console.error('[EyeTrack] Iris tracker startup failed:', err);
     if (['NotAllowedError', 'NotFoundError', 'NotReadableError', 'OverconstrainedError'].includes(err.name)) {
       handleCameraAccessError(err);
@@ -2389,8 +2445,9 @@ async function recordCalibrationPoint(index) {
 
 function handleCalibrationMouseConfirm(event) {
   if (!isCalibrationScreenActive()) return;
+  if (EL.errorModal.classList.contains('active')) return;
   if (event.button !== 0) return;
-  if (event.target.matches('input, textarea, select, button, a')) return;
+  if (event.target.closest('input, textarea, select, button, a')) return;
 
   event.preventDefault();
   event.stopImmediatePropagation();
@@ -2400,7 +2457,8 @@ function handleCalibrationMouseConfirm(event) {
 function handleCalibrationKeydown(event) {
   if (event.repeat) return;
   if (!isCalibrationScreenActive()) return;
-  if (event.target.matches('input, textarea, select')) return;
+  if (EL.errorModal.classList.contains('active')) return;
+  if (event.target.matches('input, textarea, select, button, a')) return;
   if (!CALIBRATION_KEYS.has(event.key) && event.code !== 'Numpad0') return;
 
   event.preventDefault();
@@ -2410,6 +2468,7 @@ function handleCalibrationKeydown(event) {
 
 function handlePreCalibrationStepKeydown(event) {
   if (event.repeat) return;
+  if (EL.loadingOverlay.classList.contains('active') || EL.errorModal.classList.contains('active')) return;
   if (event.key !== ' ' && event.code !== 'Space') return;
   if (event.target.matches('input, textarea, select, button, a')) return;
 
@@ -2591,6 +2650,7 @@ async function beginCameraSelectScreen() {
 }
 
 async function handleCameraDeviceChange() {
+  if (State.cameraSelectContinuing) return;
   State.selectedCameraDeviceId = EL.cameraDeviceSelect.value;
   await startCameraSelectPreview(State.selectedCameraDeviceId);
 }
@@ -2604,14 +2664,20 @@ async function handleCameraSelectContinue() {
   }
 
   State.cameraSelectContinuing = true;
+  const generation = cameraFlowGeneration;
   try {
     stopCameraSelectPreview();
     showModal(EL.loadingOverlay);
+    EL.cancelLoadingBtn.focus();
     EL.loadingStatus.textContent = '正在启用所选摄像头…';
-    const ready = await initIrisTracker();
-    if (ready) beginCameraAdjustmentScreen();
+    const ready = await initIrisTracker(generation);
+    if (ready && generation === cameraFlowGeneration) {
+      hideModal(EL.loadingOverlay);
+      beginCameraAdjustmentScreen();
+      EL.cameraAdjustContinueBtn.focus();
+    }
   } finally {
-    State.cameraSelectContinuing = false;
+    if (generation === cameraFlowGeneration) State.cameraSelectContinuing = false;
   }
 }
 
@@ -2620,8 +2686,12 @@ function beginCameraAdjustmentScreen() {
   EL.gazeCursor.classList.add('hidden');
   showScreen(EL.cameraAdjustScreen);
   syncCameraAdjustmentPreview();
-  setTimeout(syncCameraAdjustmentPreview, 300);
-  setTimeout(syncCameraAdjustmentPreview, 1000);
+  const generation = cameraFlowGeneration;
+  for (const delay of [300, 1000]) {
+    setTimeout(() => {
+      if (generation === cameraFlowGeneration) syncCameraAdjustmentPreview();
+    }, delay);
+  }
 }
 
 async function beginCalibrationScreen() {
@@ -2890,7 +2960,7 @@ async function startTracking() {
   stopCameraRecording = startCameraRecording(irisTracker.session?.stream);
 }
 
-async function stopTracking() {
+async function stopTracking({ interrupted = false } = {}) {
   if (!State.isTracking) return;
   State.isTracking = false;
   const duration = (Date.now() - State.trackingStartTime) / 1000;
@@ -2901,10 +2971,20 @@ async function stopTracking() {
 
   // 同一校准会话下会连续观看多张图，因此这里只暂停采集，不清除校准。
   try { irisTracker.pause(); } catch (_) {}
+  if (interrupted) {
+    // Make the partial run exportable without waiting for the recorder or IndexedDB.
+    const run = storeTrackingRun(duration, endedAt, null);
+    trackingStopping = false;
+    const video = recording ? await recording : null;
+    if (video && getAllTrackingRuns().some(record => record.run === run)) saveRunVideo(run.runUuid, video);
+    return;
+  }
+  const generation = cameraFlowGeneration;
   const video = recording ? await recording : null;
   const run = storeTrackingRun(duration, endedAt, video);
   await pendingVideoWrites.get(run.runUuid);
   trackingStopping = false;
+  if (generation !== cameraFlowGeneration) return;
   refreshCalibrationStatus();
 
   const nextIndex = run.roundIndex + 1;
@@ -6087,9 +6167,12 @@ function bindEvents() {
 
   // 重试按钮
   EL.retryInitBtn.addEventListener('click', () => {
-    hideModal(EL.errorModal);
+    returnHomeFromCameraFlow();
     beginCameraSelectScreen();
   });
+  EL.cancelLoadingBtn.addEventListener('click', returnHomeFromCameraFlow);
+  EL.errorBackHomeBtn.addEventListener('click', returnHomeFromCameraFlow);
+  EL.cancelCalibBtn.addEventListener('click', returnHomeFromCameraFlow);
 
   // 校准
   document.querySelectorAll('[data-experiment-mode]').forEach(button => {
@@ -6108,17 +6191,9 @@ function bindEvents() {
   EL.cameraDeviceSelect.addEventListener('change', handleCameraDeviceChange);
   EL.cameraRefreshBtn.addEventListener('click', refreshCameraDevices);
   EL.cameraSelectContinueBtn.addEventListener('click', handleCameraSelectContinue);
-  EL.cameraSelectBackBtn.addEventListener('click', () => {
-    stopCameraSelectPreview();
-    updateHomeDataSummary();
-    showScreen(EL.homeScreen);
-  });
+  EL.cameraSelectBackBtn.addEventListener('click', returnHomeFromCameraFlow);
   EL.cameraAdjustContinueBtn.addEventListener('click', beginCalibrationScreen);
-  EL.cameraAdjustBackBtn.addEventListener('click', () => {
-    stopCameraAdjustmentPreview();
-    updateHomeDataSummary();
-    showScreen(EL.homeScreen);
-  });
+  EL.cameraAdjustBackBtn.addEventListener('click', returnHomeFromCameraFlow);
 
   // 开始追踪
   EL.startTrackBtn.addEventListener('click', startTracking);
@@ -6138,9 +6213,15 @@ function bindEvents() {
     }
   });
   document.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || !State.isTracking || State.experimentMode !== 'screen') return;
-    event.preventDefault();
-    stopTracking();
+    if (event.key !== 'Escape') return;
+    if (EL.loadingOverlay.classList.contains('active') || EL.errorModal.classList.contains('active')
+        || isCalibrationScreenActive() || isCameraSelectScreenActive() || isCameraAdjustScreenActive()) {
+      event.preventDefault();
+      returnHomeFromCameraFlow();
+    } else if (State.isTracking && State.experimentMode === 'screen') {
+      event.preventDefault();
+      stopTracking();
+    }
   });
 
   // 校准页键盘确认：Space / Enter / 0

@@ -11,16 +11,17 @@
 <body>
 
 <!-- ========== 初始化加载遮罩 ========== -->
-<div id="loading-overlay" class="modal-overlay">
+<div id="loading-overlay" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="loading-title">
   <div class="modal-card" style="text-align:center">
     <div class="loading-spinner"></div>
-    <h2 class="modal-title" style="margin-top:20px">正在初始化眼动追踪引擎</h2>
+    <h2 class="modal-title" id="loading-title" style="margin-top:20px">正在初始化眼动追踪引擎</h2>
     <p class="modal-desc" id="loading-status">正在加载 MediaPipe FaceMesh 并请求摄像头权限…</p>
+    <button class="btn btn-secondary" id="cancel-loading-btn" type="button">取消并返回首页</button>
   </div>
 </div>
 
 <!-- ========== 错误弹窗 ========== -->
-<div id="error-modal" class="modal-overlay">
+<div id="error-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="error-title">
   <div class="modal-card">
     <div class="modal-icon">
       <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
@@ -29,7 +30,7 @@
         <circle cx="24" cy="32" r="2" fill="#F87171"/>
       </svg>
     </div>
-    <h2 class="modal-title">眼动追踪初始化失败</h2>
+    <h2 class="modal-title" id="error-title">眼动追踪初始化失败</h2>
     <p class="modal-desc" id="error-message">无法启动眼动追踪引擎。</p>
     <ul class="modal-list">
       <li>
@@ -49,7 +50,10 @@
         <span>请确保环境光线充足、面部正对摄像头</span>
       </li>
     </ul>
-    <button class="btn btn-primary btn-full" id="retry-init-btn">重试初始化</button>
+    <div class="camera-error-actions">
+      <button class="btn btn-secondary" id="error-back-home-btn" type="button">返回首页</button>
+      <button class="btn btn-primary" id="retry-init-btn" type="button">重试初始化</button>
+    </div>
     <p class="modal-note" id="error-detail"></p>
   </div>
 </div>
@@ -144,6 +148,7 @@
         <span id="calib-status-text">校准进行中</span>
         <span class="head-still-notice">请勿移动头部</span>
         <span id="calib-progress-pct">0%</span>
+        <button class="btn btn-secondary" id="cancel-calib-btn" type="button">取消校准</button>
       </div>
       <div class="calib-progress-bar">
         <div class="calib-progress-fill" id="calib-progress-fill"></div>
