@@ -822,8 +822,14 @@ select:focus-visible {
   object-fit: cover;
 }
 
+#image-gallery .image-thumb img {
+  filter: blur(8px);
+  transform: scale(1.06);
+}
+
 .image-thumb-name {
   position: absolute;
+  z-index: 2;
   inset: auto auto 6px 6px;
   max-width: calc(100% - 12px);
   padding: 3px 7px;
