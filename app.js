@@ -20,7 +20,6 @@ const I18N_TEXT = {
     '进入下一轮': 'Next round',
     '屏幕校准': 'Screen calibration',
     '请为当前模式重新校准': 'Recalibrate for this mode',
-    '视线不稳定，请重试': 'Unstable gaze. Try again.',
     '注视屏幕上的亮点，每点按空格、Enter、0 或单击确认 3 次。': 'Look at the highlighted dot. Press Space, Enter, 0, or click 3 times per dot.',
     '简版': 'Simple',
     '花哨版': 'Decorative',
@@ -825,7 +824,6 @@ const State = {
   uploadedImages: [],
   selectedImageId: null,
   gazeHistory: [],        // {x, y, rawX, rawY, timestamp}[]
-  gazeCorrection: null,
   trackingStartTime: null,
   trackingStartedAt: null,
   trackingImage: null,
@@ -1008,115 +1006,8 @@ const CALIB_POSITIONS = [
 const A4_SIZE_MM = { width: 297, height: 210 };
 const A4_ASPECT = A4_SIZE_MM.width / A4_SIZE_MM.height;
 const CLICKS_PER_POINT = 3;
-const CALIBRATION_SAMPLES_PER_CONFIRM = 9;
-const CALIBRATION_SAMPLE_INTERVAL_MS = 32;
-
-class OneEuroFilter2D {
-  constructor(minCutoff = 1, beta = 0.007, dCutoff = 1) {
-    this.minCutoff = minCutoff;
-    this.beta = beta;
-    this.dCutoff = dCutoff;
-    this.reset();
-  }
-
-  reset() {
-    this.previous = null;
-  }
-
-  filter(x, y, timeMs) {
-    const p = this.previous;
-    if (!p || timeMs - p.timeMs > 500) {
-      this.previous = { x, y, rawX: x, rawY: y, dx: 0, dy: 0, timeMs };
-      return { x, y };
-    }
-    const dt = Math.max(0.001, (timeMs - p.timeMs) / 1000);
-    const alpha = cutoff => 1 / (1 + 1 / (2 * Math.PI * cutoff * dt));
-    const blend = (old, value, weight) => old + weight * (value - old);
-    const dx = blend(p.dx, (x - p.rawX) / dt, alpha(this.dCutoff));
-    const dy = blend(p.dy, (y - p.rawY) / dt, alpha(this.dCutoff));
-    const weight = alpha(this.minCutoff + this.beta * Math.hypot(dx, dy));
-    const filtered = { x: blend(p.x, x, weight), y: blend(p.y, y, weight) };
-    this.previous = { ...filtered, rawX: x, rawY: y, dx, dy, timeMs };
-    return filtered;
-  }
-}
-
-function isPlausibleGaze(point, width, height) {
-  return Number.isFinite(point?.x) && Number.isFinite(point?.y)
-    && point.x >= -0.6 * width && point.x <= 1.6 * width
-    && point.y >= -0.6 * height && point.y <= 1.6 * height;
-}
-
-class GazeJumpGate {
-  reset() {
-    this.last = this.pending = null;
-  }
-
-  accept(point, width, height) {
-    if (!isPlausibleGaze(point, width, height)) {
-      this.pending = null;
-      return false;
-    }
-    const diagonal = Math.hypot(width, height);
-    const distance = other => Math.hypot(point.x - other.x, point.y - other.y);
-    if (this.last && distance(this.last) > 0.55 * diagonal
-        && (!this.pending || distance(this.pending) > 0.08 * diagonal)) {
-      this.pending = point;
-      return false;
-    }
-    this.last = point;
-    this.pending = null;
-    return true;
-  }
-}
-
-function gazeMedian(values) {
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-}
-
-function summarizeCalibrationBurst(samples, width, height) {
-  const valid = samples.filter(point => isPlausibleGaze(point, width, height));
-  if (valid.length < 5) return null;
-  const center = points => ({
-    predX: gazeMedian(points.map(p => p.x)),
-    predY: gazeMedian(points.map(p => p.y)),
-  });
-  const { predX, predY } = center(valid);
-  const distances = valid.map(p => Math.hypot(p.x - predX, p.y - predY));
-  const medianDistance = gazeMedian(distances);
-  const mad = gazeMedian(distances.map(distance => Math.abs(distance - medianDistance)));
-  const maxDispersion = Math.max(24, 0.035 * Math.hypot(width, height));
-  const cutoff = Math.min(maxDispersion * 2, medianDistance + Math.max(8, 4.45 * mad));
-  const inliers = valid.filter((_, index) => distances[index] <= cutoff);
-  if (inliers.length < Math.max(5, Math.ceil(valid.length * 2 / 3)) || medianDistance > maxDispersion) return null;
-  const summary = center(inliers);
-  const radii = inliers.map(p => Math.hypot(p.x - summary.predX, p.y - summary.predY));
-  const radius = gazeMedian(radii);
-  return { ...summary, madPx: gazeMedian(radii.map(r => Math.abs(r - radius))), count: inliers.length, inliers };
-}
-
-function summarizeCalibrationQuality(points, mode) {
-  const errors = points.map(({ x, y, prediction }) =>
-    Math.hypot(x - prediction.predX, y - prediction.predY));
-  return {
-    meanErrorPx: errors.reduce((sum, error) => sum + error, 0) / errors.length,
-    maxErrorPx: Math.max(...errors),
-    mode,
-    modelType: 'webgazer+1euro',
-    samplePhase: 'during-calibration',
-    correctionApplied: false,
-  };
-}
-
-const gazeFilter = new OneEuroFilter2D(1.2, 0.01, 1.0);
-const gazeJumpGate = new GazeJumpGate();
-
-function resetGazeStability() {
-  gazeFilter.reset();
-  gazeJumpGate.reset();
-}
+const CALIBRATION_SAMPLES_PER_CONFIRM = 3;
+const CALIBRATION_SAMPLE_INTERVAL_MS = 45;
 const CALIBRATION_KEYS = new Set([' ', 'Enter', '0']);
 const BUILTIN_IMAGES = [
   { id: 'a1', name: 'a1', group: 'A', condition: 'control', conditionLabel: '对照组', src: 'A1.png' },
@@ -1178,8 +1069,6 @@ function setExperimentMode(mode) {
   if (State.experimentMode !== mode) {
     State.experimentMode = mode;
     State.calibrationDone = false;
-    State.gazeCorrection = null;
-    resetGazeStability();
   }
   refreshCalibrationStatus();
   renderExperimentControls();
@@ -2293,15 +2182,11 @@ async function initWebGazer() {
   try {
     // 注册 gaze listener——此函数只记录数据，不含任何模拟逻辑
     webgazer.setGazeListener((data, clock) => {
+      if (!data) return;
       const calibrating = isCalibrationScreenActive();
       const tracking = State.isTracking && !EL.trackingScreen.classList.contains('hidden');
       if (!calibrating && !tracking) return;
-      if (!gazeJumpGate.accept(data, window.innerWidth, window.innerHeight)) return;
-      const { x: rawX, y: rawY } = data;
-      const raw = { x: rawX, y: rawY };
-      const point = tracking && State.calibratedMode === State.experimentMode
-        ? State.gazeCorrection?.(raw) ?? raw : raw;
-      const { x, y } = gazeFilter.filter(point.x, point.y, performance.now());
+      const { x, y } = data;
 
       // 校准界面：实时视线光标
       if (calibrating) {
@@ -2315,8 +2200,8 @@ async function initWebGazer() {
         State.gazeHistory.push({
           x,
           y,
-          rawX,
-          rawY,
+          rawX: x,
+          rawY: y,
           a4X: paperPoint.x,
           a4Y: paperPoint.y,
           a4Xmm: paperPoint.xMm,
@@ -2406,7 +2291,6 @@ function buildCalibrationPoints() {
       ...target,
       clicks: 0,
       done: false,
-      predictions: [],
     };
     State.calibPoints.push(pointData);
 
@@ -2454,37 +2338,25 @@ async function resetWebGazerCalibrationData() {
 
 async function recordWebGazerCalibrationSamples(point) {
   disableWebGazerMouseCalibration();
-  const samples = [];
-  const width = window.innerWidth, height = window.innerHeight;
-  const started = performance.now();
 
   for (let i = 0; i < CALIBRATION_SAMPLES_PER_CONFIRM; i++) {
-    if (!isCalibrationScreenActive() || State.calibPoints[State.currentCalibIndex] !== point) return null;
+    if (!isCalibrationScreenActive() || State.calibPoints[State.currentCalibIndex] !== point) return;
     try {
-      const prediction = await webgazer.getCurrentPrediction();
-      if (!isCalibrationScreenActive() || State.calibPoints[State.currentCalibIndex] !== point) return null;
-      if (isPlausibleGaze(prediction, width, height)) {
-        const { x, y } = prediction;
-        const consistent = samples.length < 3 || Math.hypot(
-          x - gazeMedian(samples.map(p => p.x)), y - gazeMedian(samples.map(p => p.y))
-        ) <= Math.max(48, 0.07 * Math.hypot(width, height));
-        samples.push({ x, y });
-        if (consistent) webgazer.recordScreenPosition(point.x, point.y, 'click');
-      } else if (!prediction && !State.calibPoints.some(p => p.predictions.length) && !samples.length) {
-        // WebGazer needs training data before ridge can return a prediction.
-        webgazer.recordScreenPosition(point.x, point.y, 'click');
+      if (typeof webgazer.getCurrentPrediction === 'function') {
+        await webgazer.getCurrentPrediction();
       }
+      if (!isCalibrationScreenActive() || State.calibPoints[State.currentCalibIndex] !== point) return;
+      webgazer.recordScreenPosition(point.x, point.y, 'click');
     } catch (err) {
       console.warn('[EyeTrack] 校准样本记录失败:', err);
     }
 
     if (i < CALIBRATION_SAMPLES_PER_CONFIRM - 1) {
-      await wait(Math.max(0, started + (i + 1) * CALIBRATION_SAMPLE_INTERVAL_MS - performance.now()));
+      await wait(CALIBRATION_SAMPLE_INTERVAL_MS);
     }
   }
 
   disableWebGazerMouseCalibration();
-  return summarizeCalibrationBurst(samples, width, height);
 }
 
 async function confirmCurrentCalibrationPoint() {
@@ -2499,14 +2371,8 @@ async function recordCalibrationPoint(index) {
 
   State.calibrationRecording = true;
   try {
-    const burst = await recordWebGazerCalibrationSamples(point);
+    await recordWebGazerCalibrationSamples(point);
     if (!isCalibrationScreenActive() || State.calibPoints[index] !== point) return;
-    if (!burst) {
-      EL.calibStatusText.textContent = '视线不稳定，请重试';
-      return;
-    }
-    EL.calibStatusText.textContent = State.experimentMode === 'screen' ? '屏幕校准' : '校准进行中';
-    point.predictions.push(burst);
 
     point.clicks++;
 
@@ -2519,17 +2385,6 @@ async function recordCalibrationPoint(index) {
     prog.textContent = `${point.clicks}/${CLICKS_PER_POINT}`;
 
     if (point.clicks >= CLICKS_PER_POINT) {
-      const inliers = point.predictions.flatMap(p => p.inliers);
-      const predX = gazeMedian(inliers.map(p => p.x));
-      const predY = gazeMedian(inliers.map(p => p.y));
-      const radii = inliers.map(p => Math.hypot(p.x - predX, p.y - predY));
-      const radius = gazeMedian(radii);
-      point.prediction = {
-        predX,
-        predY,
-        madPx: gazeMedian(radii.map(r => Math.abs(r - radius))),
-        count: inliers.length,
-      };
       point.done = true;
       point.el.classList.add('done');
       point.el.style.transform = 'translate(-50%,-50%) scale(1)';
@@ -2605,19 +2460,12 @@ function onCalibrationComplete() {
       || !State.calibPoints.every(point => point.done)) return;
   const points = State.calibPoints;
   const mode = State.experimentMode;
-  // Training-time predictions are diagnostic only; they do not validate the final model.
-  const quality = summarizeCalibrationQuality(points, mode);
   EL.calibStatusText.textContent = '校准完成！';
   EL.calibProgressFill.style.background = 'linear-gradient(90deg, #d3ad3f, #b9c64b, #83963a)';
 
   setTimeout(() => {
     if (!isCalibrationScreenActive() || State.calibPoints !== points || State.experimentMode !== mode) return;
     createCalibrationSession();
-    State.gazeCorrection = null;
-    State.calibrationSession.calibrationQuality = {
-      ...quality,
-      points: points.map(({ x, y, prediction }) => ({ targetX: x, targetY: y, ...prediction })),
-    };
     void persistTrackingRecord(State.calibrationSession);
     State.calibrationDone = true;
     State.calibratedMode = State.experimentMode;
@@ -2778,9 +2626,7 @@ async function beginCalibrationScreen() {
   State.calibrationScreenStarting = true;
   try {
     State.calibrationDone = false;
-    State.gazeCorrection = null;
     State.calibPoints = [];
-    resetGazeStability();
     stopCameraAdjustmentPreview();
     try { webgazer.resume(); } catch (_) {}
     disableWebGazerMouseCalibration();
@@ -2887,7 +2733,6 @@ async function startTracking() {
         || EL.homeScreen.classList.contains('hidden')) return;
   }
 
-  resetGazeStability();
   State.gazeHistory     = [];
   State.isTracking      = true;
   State.trackingStartTime = Date.now();
