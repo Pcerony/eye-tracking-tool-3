@@ -10,6 +10,13 @@
 </head>
 <body>
 
+<div id="head-still-perimeter" class="hidden" role="note">
+  <span>请勿移动头部</span>
+  <span aria-hidden="true">请勿移动头部</span>
+  <span aria-hidden="true">请勿移动头部</span>
+  <span aria-hidden="true">请勿移动头部</span>
+</div>
+
 <!-- ========== 初始化加载遮罩 ========== -->
 <div id="loading-overlay" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="loading-title">
   <div class="modal-card" style="text-align:center">
@@ -119,7 +126,6 @@
       <div>
         <p class="camera-adjust-kicker">校准前检查</p>
         <h2>调整摄像头至眼部位置</h2>
-        <span class="head-still-notice">请勿移动头部</span>
       </div>
       <p id="camera-adjust-status">正在读取摄像头画面…</p>
     </header>
@@ -146,7 +152,6 @@
     <div class="calib-progress-wrap">
       <div class="calib-progress-label">
         <span id="calib-status-text">校准进行中</span>
-        <span class="head-still-notice">请勿移动头部</span>
         <span id="calib-progress-pct">0%</span>
         <button class="btn btn-secondary" id="cancel-calib-btn" type="button">取消校准</button>
       </div>
@@ -197,9 +202,8 @@
   </button>
 </div>
 
-<dialog id="next-round-modal" aria-labelledby="next-round-summary" aria-describedby="next-round-notice">
+<dialog id="next-round-modal" aria-labelledby="next-round-summary" aria-describedby="head-still-perimeter">
   <h2 id="next-round-summary" class="modal-title"></h2>
-  <span id="next-round-notice" class="head-still-notice">请勿移动头部</span>
   <div class="next-round-actions">
     <button class="btn btn-primary" id="confirm-next-round-btn" type="button" autofocus>进入下一轮（Space / Enter）</button>
     <button class="btn btn-ghost" id="view-round-report-btn" type="button">查看本轮报告</button>
@@ -604,6 +608,13 @@
                 <button type="button" data-experiment-mode="paper" aria-pressed="true">纸质模式</button>
                 <button type="button" data-experiment-mode="screen" aria-pressed="false">屏幕模式</button>
               </div>
+              <div class="experiment-signs" role="group" aria-label="起始标识">
+                <button type="button" data-starting-sign="a1" aria-pressed="true">a1</button>
+                <button type="button" data-starting-sign="a2" aria-pressed="false">a2</button>
+                <button type="button" data-starting-sign="b1" aria-pressed="false">b1</button>
+                <button type="button" data-starting-sign="b2" aria-pressed="false">b2</button>
+              </div>
+              <output id="experiment-sequence-preview" aria-label="实验轮次"></output>
               <button type="button" class="btn btn-ghost" id="randomize-rounds-btn">随机顺序</button>
             </div>
           </div>

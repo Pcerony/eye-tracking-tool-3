@@ -116,7 +116,7 @@ select:focus-visible {
   gap: 0;
 }
 
-.experiment-modes {
+:is(.experiment-modes, .experiment-signs) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   width: 100%;
@@ -127,7 +127,7 @@ select:focus-visible {
   border-radius: 0;
 }
 
-.experiment-modes button {
+:is(.experiment-modes, .experiment-signs) button {
   min-height: 34px;
   padding: 16px;
   border: none;
@@ -138,11 +138,25 @@ select:focus-visible {
   cursor: pointer;
 }
 
-.experiment-modes button + button { border-left: 1px solid var(--border); }
-.experiment-modes button:hover { color: var(--brand-forest); }
-.experiment-modes button[aria-pressed="true"] {
+:is(.experiment-modes, .experiment-signs) button + button { border-left: 1px solid var(--border); }
+:is(.experiment-modes, .experiment-signs) button:hover { color: var(--brand-forest); }
+:is(.experiment-modes, .experiment-signs) button[aria-pressed="true"] {
   background: var(--brand-gradient) bottom / 100% 2px no-repeat, var(--botanical-wash), var(--surface);
   color: var(--brand-forest);
+}
+
+.experiment-signs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.experiment-signs button { padding: 4px; }
+.experiment-signs button:disabled { cursor: default; }
+
+#experiment-sequence-preview {
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  text-align: center;
 }
 
 #randomize-rounds-btn {
@@ -309,18 +323,50 @@ dialog[open],
   gap: 8px;
 }
 
-.head-still-notice {
-  display: inline-block;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: #fff0c2;
-  color: #684000;
-  font-size: 14px;
+#head-still-perimeter {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  pointer-events: none;
+}
+
+#head-still-perimeter::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--brand-gold);
+  box-shadow: inset 0 0 22px 6px var(--brand-yellow);
+  animation: head-still-breathe 4s ease-in-out infinite alternate;
+}
+
+@keyframes head-still-breathe {
+  from { opacity: 0.65; }
+  to { opacity: 1; }
+}
+
+#head-still-perimeter span {
+  position: absolute;
+  padding: 2px 9px;
+  background: var(--brand-yellow);
+  color: #302304;
+  font-size: 12px;
   font-weight: 750;
+  line-height: 16px;
   white-space: nowrap;
 }
 
-.camera-adjust-header .head-still-notice { margin-top: 8px; }
+#head-still-perimeter span:nth-child(1) { top: 0; left: 50%; translate: -50% 0; }
+#head-still-perimeter span:nth-child(2) { bottom: 0; left: 50%; translate: -50% 0; }
+#head-still-perimeter span:nth-child(3) {
+  top: 50%;
+  left: 10px;
+  transform: translate(-50%, -50%) rotate(-90deg);
+}
+#head-still-perimeter span:nth-child(4) {
+  top: 50%;
+  right: 10px;
+  transform: translate(50%, -50%) rotate(90deg);
+}
 
 #next-round-modal {
   width: min(460px, calc(100% - 32px));
@@ -2417,7 +2463,6 @@ dialog[open],
 }
 
 /* Round tracking and calibration targets are functional, not panel chrome. */
-.head-still-notice,
 .calib-progress-bar,
 .calib-progress-fill,
 #tracking-banner,

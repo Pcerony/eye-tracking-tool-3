@@ -14,6 +14,8 @@ const I18N_TEXT = {
     '纸质模式': 'Paper Mode',
     '屏幕模式': 'Screen Mode',
     '随机顺序': 'Randomize Order',
+    '起始标识': 'Starting sign',
+    '请勿移动头部': 'Please keep your head still',
     '纸质': 'Paper',
     '屏幕': 'Screen',
     '实验模式': 'Experiment mode',
@@ -320,6 +322,8 @@ const I18N_TEXT = {
     '纸质模式': '紙モード',
     '屏幕模式': '画面モード',
     '随机顺序': '順序をランダム化',
+    '起始标识': '開始サイン',
+    '请勿移动头部': '頭を動かさないでください',
     '纸质': '紙',
     '屏幕': '画面',
     '实验模式': '実験モード',
@@ -798,6 +802,7 @@ function applyLanguage(language) {
   );
   if (EL.languageSelect) EL.languageSelect.value = State.language;
   localizeElementTree(document.body);
+  renderExperimentSequencePreview();
 }
 
 function startLanguageObserver() {
@@ -1081,11 +1086,23 @@ function getNextRoundIndex() {
   return pending.find(index => index > (runs.at(-1).roundIndex || 0)) || pending[0] || null;
 }
 
+function renderExperimentSequencePreview(rounds = getActiveExperimentRounds()) {
+  $('experiment-sequence-preview').textContent = rounds
+    .map(round => `${localizeText(modeLabel(round.mode))} ${round.imageId}`)
+    .join(' → ');
+}
+
 function renderExperimentControls() {
   const rounds = getActiveExperimentRounds();
   const current = getRoundIndex();
   const completed = getCompletedRounds();
-  $('randomize-rounds-btn').disabled = completed.size > 0;
+  const orderLocked = completed.size > 0 || State.isTracking || trackingStopping;
+  $('randomize-rounds-btn').disabled = orderLocked;
+  document.querySelectorAll('[data-starting-sign]').forEach(button => {
+    button.disabled = orderLocked;
+    button.setAttribute('aria-pressed', String(button.dataset.startingSign === rounds[0].imageId));
+  });
+  renderExperimentSequencePreview(rounds);
   document.querySelectorAll('[data-experiment-mode]').forEach(button => {
     button.setAttribute('aria-pressed', String(button.dataset.experimentMode === State.experimentMode));
   });
@@ -1146,6 +1163,7 @@ function showScreen(screenEl) {
   [EL.homeScreen, EL.cameraSelectScreen, EL.cameraAdjustScreen, EL.calibScreen, EL.trackingScreen, EL.reportScreen]
     .forEach(el => el && el.classList.add('hidden'));
   if (screenEl) screenEl.classList.remove('hidden');
+  updateHeadStillPerimeter();
 }
 
 // ─── 错误显示 ──────────────────────────────────────────────────
@@ -1981,6 +1999,7 @@ function resetTrackingAvailability(text = '摄像头已关闭，请重新校准�
   State.calibratedMode = null;
   State.isTracking = false;
   State.activeCameraDeviceId = '';
+  updateHeadStillPerimeter();
 
   EL.calibStatusIndicator.className = 'status-indicator status-pending';
   EL.calibStatusLabel.textContent = '未校准';
@@ -2732,7 +2751,19 @@ function isCalibrationValid(mode = State.experimentMode) {
   return ['left', 'top', 'width', 'height'].every(key => current[key] === calibrated?.[key]);
 }
 
+function updateHeadStillPerimeter() {
+  const mode = State.calibratedMode;
+  const calibrating = [EL.cameraSelectScreen, EL.cameraAdjustScreen, EL.calibScreen]
+    .some(screen => !screen.classList.contains('hidden'));
+  const completed = getCompletedRounds();
+  const pendingInMode = getActiveExperimentRounds()
+    .some((round, index) => round.mode === mode && !completed.has(index + 1));
+  $('head-still-perimeter').classList.toggle('hidden',
+    calibrating || !mode || !pendingInMode || !isCalibrationValid(mode));
+}
+
 function refreshCalibrationStatus() {
+  updateHeadStillPerimeter();
   const ready = isCalibrationValid();
   const needsCalibration = !ready && State.calibratedMode;
   const quality = State.calibrationSession?.calibrationQuality;
@@ -3044,6 +3075,7 @@ function storeTrackingRun(duration, endedAt, video) {
     saveRunVideo(run.runUuid, video);
   }
   session.runs.push(run);
+  updateHeadStillPerimeter();
   void persistTrackingRecord(session, run);
   State.currentReportRun = run;
   State.gazeHistory = run.points;
@@ -6178,6 +6210,9 @@ function bindEvents() {
   document.querySelectorAll('[data-experiment-mode]').forEach(button => {
     button.addEventListener('click', () => setExperimentMode(button.dataset.experimentMode));
   });
+  document.querySelectorAll('[data-starting-sign]').forEach(button => {
+    button.addEventListener('click', () => selectImage(button.dataset.startingSign));
+  });
   $('randomize-rounds-btn').addEventListener('click', randomizeExperimentRounds);
   EL.participantIdInput.addEventListener('input', () => {
     if (State.calibrationSession && State.calibrationSession.label !== EL.participantIdInput.value.trim()) {
@@ -6343,6 +6378,7 @@ function bindEvents() {
 
   // 窗口缩放时重绘报告
   window.addEventListener('resize', () => {
+    updateHeadStillPerimeter();
     if (!EL.homeScreen.classList.contains('hidden') && State.experimentMode === 'screen') refreshCalibrationStatus();
     if (EL.reportScreen.classList.contains('hidden')) return;
     renderExperimentControls();
