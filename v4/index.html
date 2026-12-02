@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SIGN Visual Attention v4 · 基于浏览器的实时眼动追踪系统</title>
+  <meta name="description" content="SIGN Visual Attention v4 是面向标识视觉注意力研究的浏览器眼动追踪与分析工具。" />
+  <link rel="icon" type="image/png" href="../logo.png" />
+  <link rel="stylesheet" href="../style.css" />
+</head>
+<body>
+
+<!-- ========== 初始化加载遮罩 ========== -->
+<div id="loading-overlay" class="modal-overlay">
+  <div class="modal-card" style="text-align:center">
+    <div class="loading-spinner"></div>
+    <h2 class="modal-title" style="margin-top:20px">正在初始化眼动追踪引擎</h2>
+    <p class="modal-desc" id="loading-status">正在加载 MediaPipe FaceMesh 并请求摄像头权限…</p>
+  </div>
+</div>
+
+<!-- ========== 错误弹窗 ========== -->
+<div id="error-modal" class="modal-overlay">
+  <div class="modal-card">
+    <div class="modal-icon">
+      <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
+        <circle cx="24" cy="24" r="24" fill="rgba(248,113,113,0.15)"/>
+        <path d="M24 14v12" stroke="#F87171" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="24" cy="32" r="2" fill="#F87171"/>
+      </svg>
+    </div>
+    <h2 class="modal-title">眼动追踪初始化失败</h2>
+    <p class="modal-desc" id="error-message">无法启动眼动追踪引擎。</p>
+    <ul class="modal-list">
+      <li>
+        <span class="list-icon">📷</span>
+        <span>请确认已允许浏览器访问摄像头</span>
+      </li>
+      <li>
+        <span class="list-icon">🌐</span>
+        <span>请使用 Chrome / Edge 等现代浏览器</span>
+      </li>
+      <li>
+        <span class="list-icon">🔒</span>
+        <span>页面需通过 HTTPS 或 localhost 访问</span>
+      </li>
+      <li>
+        <span class="list-icon">💡</span>
+        <span>请确保环境光线充足、面部正对摄像头</span>
+      </li>
+    </ul>
+    <button class="btn btn-primary btn-full" id="retry-init-btn">重试初始化</button>
+    <p class="modal-note" id="error-detail"></p>
+  </div>
+</div>
+
+<!-- ========== 学术图片批量导出选择 ========== -->
+<div id="academic-batch-modal" class="modal-overlay">
+  <div class="modal-card academic-batch-card">
+    <div class="academic-batch-head">
+      <div>
+        <h2 class="modal-title">选择批量导出记录</h2>
+        <p class="modal-desc" id="academic-batch-summary">按当前分析范围选择需要导出的追踪记录。</p>
+      </div>
+      <button class="btn btn-ghost academic-batch-close" id="academic-batch-cancel-btn" type="button">取消</button>
+    </div>
+    <div class="academic-batch-toolbar">
+      <button class="btn btn-ghost" id="academic-batch-select-all-btn" type="button">全选</button>
+      <button class="btn btn-ghost" id="academic-batch-clear-btn" type="button">清空</button>
+    </div>
+    <div class="academic-batch-list" id="academic-batch-list"></div>
+    <div class="academic-batch-actions">
+      <button class="btn btn-ghost" id="academic-batch-cancel-secondary-btn" type="button">取消</button>
+      <button class="btn btn-primary" id="academic-batch-start-btn" type="button">导出选中图片</button>
+    </div>
+  </div>
+</div>
+
+<!-- ========== 摄像头选择界面 ========== -->
+<div id="camera-select-screen" class="screen hidden">
+  <div class="camera-select-shell">
+    <header class="camera-select-header">
+      <div>
+        <p class="camera-select-kicker">摄像头选择</p>
+        <h2>选择用于眼动追踪的摄像头</h2>
+      </div>
+      <p id="camera-select-status">正在读取摄像头列表…</p>
+    </header>
+
+    <div class="camera-select-layout">
+      <section class="camera-select-panel">
+        <label class="camera-device-field" for="camera-device-select">
+          <span>视频输入设备</span>
+          <select id="camera-device-select"></select>
+        </label>
+        <button class="btn btn-secondary" id="camera-refresh-btn">刷新列表</button>
+      </section>
+
+      <div class="camera-select-preview">
+        <video id="camera-select-video" autoplay muted playsinline></video>
+      </div>
+    </div>
+
+    <div class="camera-select-footer">
+      <button class="btn btn-ghost" id="camera-select-back-btn">返回首页</button>
+      <button class="btn btn-primary" id="camera-select-continue-btn">使用此摄像头（Space）</button>
+    </div>
+  </div>
+</div>
+
+<!-- ========== 摄像头调整界面 ========== -->
+<div id="camera-adjust-screen" class="screen hidden">
+  <div class="camera-adjust-shell">
+    <header class="camera-adjust-header">
+      <div>
+        <p class="camera-adjust-kicker">校准前检查</p>
+        <h2>调整摄像头至眼部位置</h2>
+      </div>
+      <p id="camera-adjust-status">正在读取摄像头画面…</p>
+    </header>
+
+    <div class="camera-preview-wrap">
+      <video id="camera-adjust-video" autoplay muted playsinline></video>
+      <div class="camera-guide" aria-hidden="true">
+        <div class="eye-guide eye-guide-left"></div>
+        <div class="eye-guide eye-guide-right"></div>
+        <div class="face-guide"></div>
+      </div>
+    </div>
+
+    <div class="camera-adjust-footer">
+      <button class="btn btn-ghost" id="camera-adjust-back-btn">返回首页</button>
+      <button class="btn btn-primary" id="camera-adjust-continue-btn">进入九点校准（Space）</button>
+    </div>
+  </div>
+</div>
+
+<!-- ========== 校准界面 ========== -->
+<div id="calibration-screen" class="screen hidden">
+  <div id="calibration-header">
+    <div class="calib-progress-wrap">
+      <div class="calib-progress-label">
+        <span id="calib-status-text">校准进行中</span>
+        <span id="calib-progress-pct">0%</span>
+      </div>
+      <div class="calib-progress-bar">
+        <div class="calib-progress-fill" id="calib-progress-fill"></div>
+      </div>
+    </div>
+    <p class="calib-hint">参与者注视打印校准纸上的当前编号点；操作员按 Space / Enter / 0，或单击鼠标左键确认当前点 3 次</p>
+  </div>
+
+  <div id="calibration-paper-frame" class="a4-paper-frame">
+    <div class="a4-paper-title">打印标识校准映射</div>
+    <div class="a4-paper-grid" aria-hidden="true"></div>
+  </div>
+
+  <!-- 9个校准点 -->
+  <div id="calibration-points-container">
+    <!-- 点通过 JS 动态生成 -->
+  </div>
+
+  <!-- 实时视线光标 -->
+  <div id="gaze-cursor" class="hidden"></div>
+</div>
+
+<!-- ========== 追踪界面 ========== -->
+<div id="tracking-screen" class="screen hidden">
+  <canvas id="tracking-canvas"></canvas>
+  <div id="tracking-operator-panel">
+    <div class="tracking-copy">
+      <span class="tracking-mode">打印标识追踪</span>
+      <strong>请让参与者观看打印出来的标识</strong>
+      <span>屏幕仅用于操作员监看。系统会把视线估计映射到打印标识坐标，再叠加到报告图像上。</span>
+    </div>
+    <div id="tracking-paper-plane" class="a4-paper-frame tracking-paper-plane">
+      <img id="tracking-image" src="" alt="追踪图像参考" />
+      <div class="a4-paper-grid" aria-hidden="true"></div>
+    </div>
+  </div>
+  <div id="gaze-cursor-tracking" class="gaze-cursor-tracking"></div>
+  <div id="tracking-banner">
+    <div class="tracking-dot"></div>
+    <span>正在记录打印标识视线坐标...</span>
+  </div>
+  <button id="stop-tracking-btn" title="结束追踪">
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+      <path d="M15 5L5 15M5 5L15 15" stroke="white" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+</div>
+
+<!-- ========== 分析报告界面 ========== -->
+<div id="report-screen" class="screen hidden">
+  <div class="report-header">
+    <div class="report-header-left">
+      <h1 class="report-title">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+          <path d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        分析报告
+      </h1>
+    </div>
+    <div class="report-header-actions report-primary-actions">
+      <button class="btn btn-primary hidden" id="next-round-btn" type="button">进入下一轮</button>
+      <button class="btn btn-archive" id="export-archive-btn">
+        更新全部存档文件夹
+      </button>
+      <button class="btn btn-primary" id="back-home-btn">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+          <path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        返回首页
+      </button>
+    </div>
+  </div>
+
+  <div class="report-mode-tabs" role="tablist" aria-label="分析页面切换">
+    <button class="report-mode-tab active" id="single-analysis-tab" type="button">单个数据分析</button>
+    <button class="report-mode-tab" id="overall-analysis-tab" type="button">整体数据分析</button>
+  </div>
+
+  <div class="data-workbench">
+    <div class="data-panel">
+      <div class="data-panel-head">
+        <span>参与者</span>
+        <div class="data-panel-head-actions">
+          <strong id="participant-count">0</strong>
+          <button class="data-delete-btn" id="delete-participant-btn" type="button" title="删除当前参与者" disabled>删除</button>
+        </div>
+      </div>
+      <div id="participant-list" class="participant-list"></div>
+    </div>
+    <div class="data-panel">
+      <div class="data-panel-head">
+        <span>追踪记录</span>
+        <div class="data-panel-head-actions">
+          <strong id="run-count">0</strong>
+          <button class="data-delete-btn" id="delete-run-btn" type="button" title="删除当前记录" disabled>删除</button>
+        </div>
+      </div>
+      <div id="run-list" class="run-list"></div>
+    </div>
+    <div class="data-panel data-panel-wide">
+      <div class="data-panel-head">
+        <span>当前回顾</span>
+        <strong id="selected-run-label">未选择</strong>
+      </div>
+      <p class="data-panel-note" id="selected-run-note">导入存档或完成追踪后，可在这里选择并回顾单次数据。</p>
+    </div>
+  </div>
+
+  <div class="report-stats">
+    <div class="stat-card">
+      <div class="stat-icon stat-icon-purple">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+          <circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.5"/>
+          <path d="M10 6v4l2.5 2.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="stat-info">
+        <span class="stat-label">当前时段</span>
+        <span class="stat-value" id="stat-duration">0.0 s</span>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon stat-icon-blue">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+          <circle cx="10" cy="10" r="3" stroke="currentColor" stroke-width="1.5"/>
+          <path d="M10 3v2M10 15v2M3 10h2M15 10h2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="stat-info">
+        <span class="stat-label">当前点数</span>
+        <span class="stat-value" id="stat-points">0</span>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon stat-icon-green">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+          <path d="M16 8A6 6 0 114 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          <path d="M10 2v1M7 3.27L7.5 4.1M13 3.27L12.5 4.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="stat-info">
+        <span class="stat-label">关注质量</span>
+        <span class="stat-value stat-quality" id="stat-quality">—</span>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon stat-icon-orange">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+          <path d="M3 10h2l2-5 3 10 3-6 1 3h3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div class="stat-info">
+        <span class="stat-label">采样频率</span>
+        <span class="stat-value" id="stat-fps">— Hz</span>
+      </div>
+    </div>
+  </div>
+
+  <section class="analysis-dashboard" aria-label="聚合数据分析">
+    <div class="analysis-head">
+      <div>
+        <h2>聚合分析</h2>
+        <p id="analysis-scope-note">当前没有可分析的数据。</p>
+      </div>
+      <div class="analysis-controls">
+        <label>
+          <span>范围</span>
+          <select id="analysis-scope-select">
+            <option value="all">全部数据</option>
+            <option value="session">当前参与者</option>
+            <option value="run">当前记录</option>
+          </select>
+        </label>
+        <label>
+          <span>图片</span>
+          <select id="analysis-image-select">
+            <option value="all">全部图片</option>
+          </select>
+        </label>
+      </div>
+    </div>
+
+    <div class="analysis-summary-grid" id="analysis-summary-grid"></div>
+
+    <div class="analysis-layout">
+      <div class="analysis-panel">
+        <div class="analysis-panel-head">
+          <span>条件对比</span>
+          <strong id="analysis-condition-count">0</strong>
+        </div>
+        <div class="analysis-table-wrap">
+          <table class="analysis-table">
+            <thead>
+              <tr>
+                <th>条件</th>
+                <th>记录</th>
+                <th>点数</th>
+                <th>有效率</th>
+                <th>平均时长</th>
+                <th>中心偏移</th>
+              </tr>
+            </thead>
+            <tbody id="analysis-condition-table"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="analysis-panel">
+        <div class="analysis-panel-head">
+          <span>图片对比</span>
+          <strong id="analysis-image-count">0</strong>
+        </div>
+        <div class="analysis-table-wrap">
+          <table class="analysis-table">
+            <thead>
+              <tr>
+                <th>图片</th>
+                <th>条件</th>
+                <th>记录</th>
+                <th>有效率</th>
+                <th>平均 X/Y</th>
+                <th>路径长度</th>
+              </tr>
+            </thead>
+            <tbody id="analysis-image-table"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="analysis-panel analysis-panel-zone">
+        <div class="analysis-panel-head">
+          <span>打印区域分布</span>
+          <strong id="analysis-zone-total">0 点</strong>
+        </div>
+        <div class="analysis-zone-grid" id="analysis-zone-grid"></div>
+      </div>
+
+      <div class="analysis-panel analysis-panel-anomaly">
+        <div class="analysis-panel-head">
+          <span>异常筛查</span>
+          <strong id="analysis-anomaly-count">0</strong>
+        </div>
+        <div class="analysis-table-wrap">
+          <table class="analysis-table analysis-anomaly-table">
+            <thead>
+              <tr>
+                <th>记录</th>
+                <th>技术异常</th>
+                <th>覆盖</th>
+                <th>偏移</th>
+                <th>建议</th>
+              </tr>
+            </thead>
+            <tbody id="analysis-anomaly-table"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="analysis-panel analysis-panel-insights">
+        <div class="analysis-panel-head">
+          <span>自动摘要</span>
+          <strong id="analysis-insight-count">0</strong>
+        </div>
+        <ul id="analysis-insights" class="analysis-insights"></ul>
+      </div>
+    </div>
+
+    <div class="analysis-actions">
+      <button class="btn btn-ghost hidden" id="export-analysis-csv-btn">导出分析 CSV</button>
+      <button class="btn btn-ghost hidden" id="export-analysis-json-btn">导出分析 JSON</button>
+      <button class="btn btn-primary hidden" id="export-analysis-figure-btn">导出整体分析图</button>
+    </div>
+  </section>
+
+  <div class="report-viz">
+    <div class="viz-tabs">
+      <button class="viz-tab active" id="tab-heatmap">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+          <circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5"/>
+          <circle cx="8" cy="8" r="3" fill="currentColor" opacity="0.4"/>
+          <circle cx="8" cy="8" r="1.5" fill="currentColor"/>
+        </svg>
+        热力图
+      </button>
+      <button class="viz-tab" id="tab-gazeplot">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+          <circle cx="3" cy="13" r="2" stroke="currentColor" stroke-width="1.5"/>
+          <circle cx="8" cy="5" r="2" stroke="currentColor" stroke-width="1.5"/>
+          <circle cx="13" cy="10" r="2" stroke="currentColor" stroke-width="1.5"/>
+          <path d="M5 5.5L3 11M8.5 6.5L11.5 9" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+        </svg>
+        视线轨迹图
+      </button>
+    </div>
+    <div class="viz-controls">
+      <div class="viz-control-group">
+        <label class="viz-check">
+          <input type="checkbox" id="viz-background-toggle" checked />
+          <span>叠加背景图</span>
+        </label>
+      </div>
+      <div class="viz-control-group viz-time-group">
+        <label>
+          <span>开始</span>
+          <input id="viz-time-start" type="number" min="0" step="0.1" value="0" />
+        </label>
+        <label>
+          <span>结束</span>
+          <input id="viz-time-end" type="number" min="0" step="0.1" placeholder="全部" />
+        </label>
+        <button class="btn btn-ghost" id="viz-time-reset-btn">重置</button>
+      </div>
+      <div class="viz-control-group">
+        <span id="viz-range-status">显示全部数据</span>
+        <label>
+          <span>坐标修正</span>
+          <select id="viz-correction-mode">
+            <option value="raw">原始</option>
+            <option value="shift">中心平移</option>
+            <option value="stretch">范围拉伸</option>
+            <option value="manual">手动修正</option>
+            <option value="auto">自动</option>
+          </select>
+        </label>
+        <button class="btn btn-secondary" id="gaze-playback-btn" disabled>模拟回放</button>
+        <button class="btn btn-primary hidden" id="export-viz-layer-btn">导出透明图层</button>
+        <button class="btn btn-primary hidden" id="export-academic-figure-btn">导出学术图片</button>
+        <button class="btn btn-primary hidden" id="export-academic-batch-btn">批量导出学术图片</button>
+      </div>
+    </div>
+    <div class="manual-correction-panel hidden" id="manual-correction-panel">
+      <div class="manual-correction-group">
+        <label>
+          <span>工具</span>
+          <select id="manual-correction-tool">
+            <option value="transform">移动/变换</option>
+            <option value="erase">涂抹异常点</option>
+            <option value="restore">恢复涂抹点</option>
+          </select>
+        </label>
+        <label>
+          <span>涂抹半径</span>
+          <input id="manual-brush-radius" type="range" min="1" max="12" step="1" value="4" />
+        </label>
+      </div>
+      <div class="manual-correction-readout">
+        <span id="manual-transform-status">偏移 0 / 0 · 缩放 1.00 / 1.00</span>
+        <span id="manual-excluded-status">已涂抹 0 点</span>
+      </div>
+      <div class="manual-correction-actions">
+        <button class="btn btn-ghost" id="manual-reset-btn">重置手动修正</button>
+        <button class="btn btn-primary" id="save-corrected-version-btn">另存为修正版</button>
+      </div>
+    </div>
+    <div class="viz-container">
+      <canvas id="report-canvas"></canvas>
+      <canvas id="manual-correction-canvas" class="manual-correction-canvas hidden"></canvas>
+    </div>
+  </div>
+
+  <div class="report-footer-actions">
+    <input type="file" id="import-archive-input" accept="application/json,.json" class="hidden" multiple />
+    <input type="file" id="import-archive-folder-input" accept="application/json,.json" class="hidden" webkitdirectory directory multiple />
+    <button class="btn btn-ghost" id="import-archive-btn">
+      导入存档文件
+    </button>
+    <button class="btn btn-ghost" id="import-archive-folder-btn">
+      导入 data523 文件夹
+    </button>
+    <button class="btn btn-ghost hidden" id="export-selected-data-btn">
+      导出单次数据
+    </button>
+    <button class="btn btn-ghost hidden" id="export-data-btn">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+        <path d="M8 2v8M5 7l3 3 3-3M3 13h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      导出全部数据
+    </button>
+    <button class="btn btn-ghost hidden" id="export-pdf-btn">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+        <path d="M4 2h6l3 3v9H4V2z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+        <path d="M9 2v3h3M6 8h4M6 11h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+      </svg>
+      导出 PDF
+    </button>
+    <button class="btn btn-primary" id="export-participant-folder-btn">
+      导出当前参与者文件夹
+    </button>
+  </div>
+</div>
+
+<!-- ========== 主页 ========== -->
+<div id="home-screen" class="screen">
+  <header class="site-header">
+    <div class="logo">
+      <img src="../logo.png" alt="SIGN Visual Attention v4 logo" />
+      <span>SIGN Visual Attention v4</span>
+    </div>
+    <div class="header-actions">
+      <div class="language-switcher" aria-label="Language selector">
+        <label for="language-select">Language</label>
+        <select id="language-select">
+          <option value="zh-CN">中文</option>
+          <option value="en">English</option>
+          <option value="ja">日本語</option>
+        </select>
+      </div>
+      <a href="../dist/index.html" class="header-badge" style="text-decoration:none">幻灯片展示 · dist/index.html</a>
+      <button type="button" class="header-badge tracking-sync-btn" id="tracking-sync-btn" aria-haspopup="dialog">正在读取</button>
+    </div>
+  </header>
+
+  <dialog id="tracking-sync-dialog" aria-labelledby="tracking-sync-title">
+    <form id="tracking-sync-form">
+      <h2 id="tracking-sync-title">Convex</h2>
+      <label for="tracking-sync-url">Convex Site URL</label>
+      <input id="tracking-sync-url" type="url" placeholder="https://example.convex.site" spellcheck="false">
+      <label for="tracking-sync-key">Ingest Key</label>
+      <input id="tracking-sync-key" type="password" autocomplete="off">
+      <p id="tracking-sync-error" role="alert"></p>
+      <div class="tracking-sync-actions">
+        <button type="button" class="btn btn-secondary" id="tracking-sync-close">取消</button>
+        <button type="submit" class="btn btn-primary">立即同步</button>
+      </div>
+    </form>
+  </dialog>
+
+  <main class="home-main">
+    <div class="experiment-controls">
+      <div class="experiment-modes" role="group" aria-label="实验模式">
+        <button type="button" data-experiment-mode="paper" aria-pressed="true">纸质模式</button>
+        <button type="button" data-experiment-mode="screen" aria-pressed="false">屏幕模式</button>
+      </div>
+      <div id="experiment-rounds" class="experiment-rounds" role="group" aria-label="实验轮次"></div>
+    </div>
+    <div class="home-cards">
+      <!-- 步骤1：校准 -->
+      <div class="home-card" id="card-calibrate">
+        <div class="card-number">1</div>
+        <div class="card-icon-wrap calibrate-icon">
+          <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+            <circle cx="16" cy="16" r="12" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 2"/>
+            <circle cx="16" cy="16" r="4" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M16 4v4M16 24v4M4 16h4M24 16h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="card-content">
+          <h3 class="card-title">摄像头校准</h3>
+          <label class="participant-field" for="participant-id-input">
+            <span>参与者姓名</span>
+            <input id="participant-id-input" type="text" maxlength="48" placeholder="请输入参与者姓名" autocomplete="name" required />
+          </label>
+        </div>
+        <div class="card-footer">
+          <div id="calib-status-indicator" class="status-indicator status-pending">
+            <span class="status-dot"></span>
+            <span id="calib-status-label">未校准</span>
+          </div>
+          <button class="btn btn-primary" id="start-calib-btn">开始校准</button>
+        </div>
+      </div>
+
+      <!-- 步骤2：选择图片并追踪 -->
+      <div class="home-card" id="card-track">
+        <div class="card-number">2</div>
+        <div class="card-icon-wrap track-icon">
+          <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+            <rect x="4" y="6" width="24" height="18" rx="2" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M14 14l-4 6h12l-4-5-2 3-2-4z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+            <circle cx="21" cy="11" r="2" stroke="currentColor" stroke-width="1.2"/>
+          </svg>
+        </div>
+        <div class="card-content">
+          <h3 class="card-title">选择图片并追踪</h3>
+
+          <input id="external-image-input" type="file" accept="image/*" class="hidden" />
+          <button class="btn btn-ghost btn-full" id="external-image-btn" type="button">载入外部图片</button>
+          <div id="image-gallery" class="image-gallery" aria-label="图片选择"></div>
+        </div>
+        <div class="card-footer">
+          <div id="track-status-indicator" class="status-indicator status-pending">
+            <span class="status-dot"></span>
+            <span>请先完成校准</span>
+          </div>
+          <button class="btn btn-secondary" id="start-track-btn" disabled>开始追踪</button>
+        </div>
+      </div>
+
+      <!-- 步骤3：数据回顾与存档 -->
+      <div class="home-card" id="card-data">
+        <div class="card-number">3</div>
+        <div class="card-icon-wrap data-icon">
+          <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+            <path d="M7 8h18M7 14h18M7 20h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            <circle cx="23" cy="22" r="4" stroke="currentColor" stroke-width="1.6"/>
+            <path d="M25.8 24.8L28 27" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="card-content">
+          <h3 class="card-title">数据回顾与存档</h3>
+          <p class="card-desc">
+            回顾参与者的所有图片追踪记录，查看热力图与轨迹图，导出单次数据、全部数据或完整存档。
+          </p>
+          <div class="data-card-summary">
+            <div>
+              <span>当前参与者</span>
+              <strong id="home-participant-count">未选择</strong>
+            </div>
+            <div>
+              <span>追踪记录</span>
+              <strong id="home-run-count">0</strong>
+            </div>
+          </div>
+          <div class="card-info-row">
+            <span class="info-chip">单次导出</span>
+            <span class="info-chip">全部导出</span>
+            <span class="info-chip">存档导入</span>
+          </div>
+        </div>
+        <div class="card-footer">
+          <div class="status-indicator status-active">
+            <span class="status-dot"></span>
+            <span>无需摄像头即可回顾</span>
+          </div>
+          <div class="card-actions">
+            <button class="btn btn-ghost" id="import-archive-home-btn">导入存档</button>
+            <button class="btn btn-primary" id="open-data-btn">打开回顾</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <footer class="site-footer">
+    <p>SIGN Visual Attention v4 · 基于浏览器的实时眼动追踪系统</p>
+  </footer>
+</div>
+
+<!-- Local bundle provides the FaceMesh detector only. -->
+<script src="../webgazer.js"></script>
+<script src="iris-engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

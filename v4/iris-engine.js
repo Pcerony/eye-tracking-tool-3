@@ -1,0 +1,254 @@
+(function (root) {
+  'use strict';
+
+  const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 });
+  const distance = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
+  const dot = (a, b) => a.reduce((sum, value, i) => sum + value * b[i], 0);
+  const eyeIds = [[33, 133, 159, 145, 468], [263, 362, 386, 374, 473]];
+
+  // MediaPipe's bundled detector returns pixel-scaled keypoints, including z.
+  function extractFeatures(points, imageWidth = 1, imageHeight = 1) {
+    if (!points || points.length < 478) return null;
+    const ids = [...eyeIds.flat(), 1, 152, 10, 234, 454];
+    if (ids.some(i => !points[i] || ![points[i].x, points[i].y, points[i].z ?? 0].every(Number.isFinite))) return null;
+    const get = i => ({ ...points[i], z: points[i].z ?? 0 });
+    const a = mid(get(33), get(133));
+    const b = mid(get(263), get(362));
+    const iod = distance(a, b);
+    if (iod <= 0) return null;
+    const center = mid(a, b);
+    const ux = (b.x - a.x) / iod;
+    const uy = (b.y - a.y) / iod;
+    const horizontal = (p, q) => (p.x - q.x) * ux + (p.y - q.y) * uy;
+    const vertical = (p, q) => (p.y - q.y) * ux - (p.x - q.x) * uy;
+
+    const eyes = eyeIds.map(([outer, inner, upper, lower, iris], i) => {
+      const [o, n, u, l, p] = [outer, inner, upper, lower, iris].map(get);
+      const width = distance(o, n);
+      const height = vertical(l, u);
+      if (!(width > 0 && height / width >= 0.12)) return null;
+      const relX = horizontal(p, o) / width;
+      return [i === 0 ? relX : 1 + relX, vertical(p, mid(o, n)) / iod, vertical(p, u) / height];
+    });
+    if (eyes.some(eye => !eye)) return null;
+    const [x, y, lidY] = eyes[0].map((value, i) => (value + eyes[1][i]) / 2);
+    const [nose, chin, forehead, cheekA, cheekB] = [1, 152, 10, 234, 454].map(get);
+    const cheekCenter = mid(cheekA, cheekB);
+    const faceHeight = vertical(chin, forehead);
+    const cheekWidth = distance(cheekA, cheekB);
+    if (faceHeight <= 0 || cheekWidth <= 0) return null;
+    const yaw = (horizontal(nose, cheekCenter) + (cheekB.z - cheekA.z) / 2) / cheekWidth;
+    const pitch = vertical(nose, mid(forehead, chin)) / faceHeight;
+    const roll = Math.atan2(uy, ux);
+    return [1, x, y, lidY, yaw, pitch, roll, center.x / imageWidth, center.y / imageHeight,
+      iod / imageWidth, x * x, y * y, x * yaw, y * pitch];
+  }
+
+  function train(samples, lambda) {
+    const size = 14;
+    const means = Array.from({ length: size }, (_, i) =>
+      i ? samples.reduce((sum, s) => sum + s.features[i], 0) / samples.length : 0);
+    const scales = means.map((mean, i) => i
+      ? Math.max(1e-12, Math.sqrt(samples.reduce((sum, s) => sum + (s.features[i] - mean) ** 2, 0) / samples.length))
+      : 1);
+    const standardize = features => means.map((mean, i) => (features[i] - mean) / scales[i]);
+    const rows = Array.from({ length: size }, (_, i) =>
+      Array.from({ length: size + 2 }, (_, j) => i && i === j ? lambda : 0));
+    for (const sample of samples) {
+      const f = standardize(sample.features);
+      const targets = [...f, sample.x, sample.y];
+      rows.forEach((row, i) => targets.forEach((value, j) => { row[j] += f[i] * value; }));
+    }
+    // Solve both right-hand sides without coupling their targets or penalties.
+    for (let i = 0; i < size; i++) {
+      const pivot = rows[i][i];
+      for (let k = i; k < size + 2; k++) rows[i][k] /= pivot;
+      for (let j = 0; j < size; j++) {
+        if (j === i) continue;
+        const factor = rows[j][i];
+        for (let k = i; k < size + 2; k++) rows[j][k] -= factor * rows[i][k];
+      }
+    }
+    const wx = rows.map(row => row[size]);
+    const wy = rows.map(row => row[size + 1]);
+    return features => {
+      const f = standardize(features);
+      return { x: dot(f, wx), y: dot(f, wy) };
+    };
+  }
+
+  function fitRidge(samples) {
+    if (samples.length < 3 || samples.some(s => s.features?.length !== 14 ||
+      ![...s.features, s.x, s.y].every(Number.isFinite))) {
+      throw new Error('Not enough valid iris calibration samples');
+    }
+    const candidates = [0.01, 0.1, 1, 5];
+    let lambdaX, lambdaY, bestX = Infinity, bestY = Infinity;
+    for (const lambda of candidates) {
+      let lossX = 0, lossY = 0;
+      // Recompute normalization inside each fold, without the held-out sample.
+      samples.forEach((sample, i) => {
+        const predict = train(samples.filter((_, j) => i !== j), lambda);
+        const { x, y } = predict(sample.features);
+        lossX += (x - sample.x) ** 2;
+        lossY += (y - sample.y) ** 2;
+      });
+      if (lossX < bestX) { bestX = lossX; lambdaX = lambda; }
+      if (lossY < bestY) { bestY = lossY; lambdaY = lambda; }
+    }
+    const predictX = train(samples, lambdaX);
+    const predictY = lambdaX === lambdaY ? predictX : train(samples, lambdaY);
+    const predict = features => {
+      const x = predictX(features);
+      return predictX === predictY ? x : { x: x.x, y: predictY(features).y };
+    };
+    // Reject calibrations that compress either axis, rather than reporting success.
+    const predictions = samples.map(sample => predict(sample.features));
+    const span = (values, axis) => Math.max(...values.map(v => v[axis])) - Math.min(...values.map(v => v[axis]));
+    if (['x', 'y'].some(axis => !(span(samples, axis) > 0 &&
+      span(predictions, axis) >= 0.5 * span(samples, axis)))) {
+      throw new Error('Insufficient gaze range in calibration');
+    }
+    return {
+      lambdaX, lambdaY,
+      predict,
+    };
+  }
+
+  class OneEuro {
+    update(value, timestamp) {
+      const dt = (timestamp - this.time) / 1000;
+      if (!(dt > 0 && dt < 0.25)) {
+        this.time = timestamp;
+        this.raw = this.filtered = value;
+        this.velocity = 0;
+        return value;
+      }
+      const alpha = cutoff => 1 / (1 + 1 / (2 * Math.PI * cutoff * dt));
+      this.velocity += alpha(1) * ((value - this.raw) / dt - this.velocity);
+      this.filtered += alpha(1.2 + 0.025 * Math.abs(this.velocity)) * (value - this.filtered);
+      this.raw = value;
+      this.time = timestamp;
+      return this.filtered;
+    }
+  }
+
+  class IrisTracker {
+    constructor() {
+      this.reset();
+    }
+
+    reset() {
+      this.latest = this.model = null;
+      this.samples = [];
+      this.resetFilters();
+    }
+
+    resetFilters() {
+      this.xFilter = new OneEuro();
+      this.yFilter = new OneEuro();
+    }
+
+    async begin(constraints, listener, onError) {
+      const session = {};
+      this.session = session;
+      try {
+        const bundle = root.webgazer;
+        bundle.params.faceMeshSolutionPath = new URL('../mediapipe/face_mesh/', document.baseURI).href;
+        session.stream = await navigator.mediaDevices.getUserMedia(constraints);
+        if (this.session !== session) throw new Error('Camera startup cancelled');
+        const video = session.video = document.createElement('video');
+        video.id = 'webgazerVideoFeed'; // Existing camera-adjustment preview lookup.
+        video.muted = video.playsInline = true;
+        video.style.cssText = 'position:fixed;left:-10000px;width:1px;height:1px;';
+        document.body.append(video);
+        video.srcObject = session.stream;
+        await video.play();
+        const detector = session.detector = await new bundle.tracker.TFFaceMesh().init();
+        detector.faceMeshSolution.setOptions({ refineLandmarks: true });
+        if (this.session !== session) throw new Error('Camera startup cancelled');
+        const frame = async now => {
+          if (!session.running || this.session !== session) return;
+          const generation = session.generation;
+          try {
+            session.pending = detector.estimateFaces(video);
+            const faces = await session.pending;
+            if (!session.running || this.session !== session || generation !== session.generation) return;
+            const features = extractFeatures(faces?.[0]?.keypoints, video.videoWidth, video.videoHeight);
+            this.latest = features && { features, now };
+            if (features && this.model) {
+              const { x: rawX, y: rawY } = this.model.predict(features);
+              listener({ x: this.xFilter.update(rawX, now), y: this.yFilter.update(rawY, now), rawX, rawY }, now - session.start);
+            }
+            schedule();
+          } catch (error) {
+            if (this.session === session) onError(error);
+          }
+        };
+        const schedule = () => {
+          session.frame = video.requestVideoFrameCallback
+            ? video.requestVideoFrameCallback(frame)
+            : requestAnimationFrame(now => {
+              if (session.lastTime === video.currentTime) { schedule(); return; }
+              session.lastTime = video.currentTime;
+              void frame(now);
+            });
+        };
+        session.start = performance.now();
+        session.schedule = schedule;
+        this.resume();
+      } catch (error) {
+        if (this.session === session) this.end();
+        else this.dispose(session);
+        throw error;
+      }
+    }
+
+    resume() {
+      const s = this.session;
+      if (!s?.schedule || s.running) return;
+      s.running = true;
+      const generation = s.generation = (s.generation ?? 0) + 1;
+      this.latest = null;
+      this.resetFilters();
+      const start = () => {
+        if (s.running && this.session === s && generation === s.generation) s.schedule();
+      };
+      if (s.pending) s.pending.then(start, () => {});
+      else start();
+    }
+
+    pause() {
+      const s = this.session;
+      if (!s) return;
+      s.running = false;
+      this.latest = null;
+      if (s.video?.cancelVideoFrameCallback) s.video.cancelVideoFrameCallback(s.frame);
+      else cancelAnimationFrame(s.frame);
+    }
+
+    end() {
+      const s = this.session;
+      if (!s) return;
+      this.pause();
+      this.session = null;
+      this.reset();
+      this.dispose(s);
+    }
+
+    dispose(s) {
+      s.stream?.getTracks().forEach(track => track.stop());
+      if (s.video) {
+        s.video.srcObject = null;
+        s.video.remove();
+      }
+      const detector = s.detector;
+      s.detector = null;
+      if (detector) Promise.resolve(s.pending).catch(() => {}).then(() => detector.dispose()).catch(console.warn);
+    }
+  }
+
+  const api = { extractFeatures, fitRidge, OneEuro, IrisTracker };
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.IrisEngine = api;
+})(globalThis);
