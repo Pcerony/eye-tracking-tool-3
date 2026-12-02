@@ -2748,7 +2748,7 @@ function startCameraRecording(stream) {
               timeout = setTimeout(() => {
                 console.warn('Camera recording did not finish in time');
                 resolve(null);
-              }, 1000);
+              }, 5000);
             })]);
           } catch (error) {
             console.warn('Could not stop camera recording', error);
@@ -2903,6 +2903,7 @@ async function stopTracking() {
   try { irisTracker.pause(); } catch (_) {}
   const video = recording ? await recording : null;
   const run = storeTrackingRun(duration, endedAt, video);
+  await pendingVideoWrites.get(run.runUuid);
   trackingStopping = false;
   refreshCalibrationStatus();
 
@@ -4856,6 +4857,8 @@ async function exportRunPackage(record, recordsDirectory, index) {
   const runDirectory = await recordsDirectory.getDirectoryHandle(runFolderName, { create: true });
   const expected = new Set(['raw-data.csv', 'raw-data.json', 'heatmap.png', 'gaze-sequence.png', 'academic-heatmap.png', 'academic-gaze-sequence.png', 'heatmap-overlay.png', 'gaze-sequence-overlay.png']);
   const warnings = [];
+  let videoFile;
+  let videoSizeBytes;
 
   await writeDirectoryFile(runDirectory, 'raw-data.csv', buildCsv([record]), 'text/csv;charset=utf-8');
   await writeDirectoryFile(runDirectory, 'raw-data.json', JSON.stringify({ session: { ...session, runs: undefined }, run }, null, 2), 'application/json;charset=utf-8');
@@ -4866,9 +4869,13 @@ async function exportRunPackage(record, recordsDirectory, index) {
     expected.add(filename);
     try {
       await writeDirectoryFile(runDirectory, filename, recording);
+      videoFile = `records/${runFolderName}/${filename}`;
+      videoSizeBytes = recording.size;
     } catch (error) {
-      warnings.push(error.message);
+      warnings.push(`${filename}: ${error.message}`);
     }
+  } else if (run.videoMeta) {
+    warnings.push('The camera recording is not available in local storage.');
   }
 
   try {
@@ -4905,7 +4912,7 @@ async function exportRunPackage(record, recordsDirectory, index) {
     await writeDirectoryFile(runDirectory, 'export-warnings.txt', warnings.join('\n'), 'text/plain;charset=utf-8');
   }
   await removeDirectoryEntriesExcept(runDirectory, expected);
-  return runFolderName;
+  return { folder: runFolderName, videoFile, videoSizeBytes };
 }
 
 async function exportParticipantPackage(session, participantsDirectory, exportContext = createFolderExportContext()) {
@@ -4919,12 +4926,12 @@ async function exportParticipantPackage(session, participantsDirectory, exportCo
   const participantDirectory = participantFolder.handle;
   const recordsDirectory = await participantDirectory.getDirectoryHandle('records', { create: true });
   const records = session.runs.map((run, index) => ({ session, run, trialIndex: index + 1 }));
-  const expectedRuns = new Set();
+  const exportedRuns = [];
 
   for (let index = 0; index < records.length; index += 1) {
-    expectedRuns.add(await exportRunPackage(records[index], recordsDirectory, index));
+    exportedRuns.push(await exportRunPackage(records[index], recordsDirectory, index));
   }
-  await removeDirectoryEntriesExcept(recordsDirectory, expectedRuns);
+  await removeDirectoryEntriesExcept(recordsDirectory, new Set(exportedRuns.map(({ folder }) => folder)));
 
   const manifest = {
     schema: 'sign-visual-attention-participant-package',
@@ -4938,7 +4945,7 @@ async function exportParticipantPackage(session, participantsDirectory, exportCo
       image: record.run.image?.name || '',
       duration: record.run.duration,
       points: record.run.points?.length || 0,
-      folder: getRunFolderName(record.run, index),
+      ...exportedRuns[index],
     })),
   };
   await writeDirectoryFile(participantDirectory, 'manifest.json', JSON.stringify(manifest, null, 2), 'application/json;charset=utf-8');
@@ -4989,6 +4996,7 @@ async function exportCurrentParticipantFolder() {
     alert('没有可导出的当前参与者。');
     return;
   }
+  if (typeof window.showDirectoryPicker !== 'function') return exportArchive([session]);
   await runFolderExport(EL.exportParticipantFolderBtn, async ({ forcePicker = false } = {}) => {
     const root = await getExportRootDirectoryHandle({ forcePicker });
     const participants = await root.getDirectoryHandle('participants', { create: true });
@@ -5016,6 +5024,7 @@ async function exportAllArchiveFolder() {
     alert('暂无参与者存档可导出');
     return;
   }
+  if (typeof window.showDirectoryPicker !== 'function') return exportArchive();
   await runFolderExport(EL.exportArchiveBtn, async ({ forcePicker = false } = {}) => {
     const root = await getExportRootDirectoryHandle({ forcePicker });
     const participants = await root.getDirectoryHandle('participants', { create: true });
@@ -5808,28 +5817,32 @@ function exportSelectedCSV() {
   );
 }
 
-function exportArchive() {
-  if (!State.calibrationSessions.length) { alert('暂无参与者存档可导出'); return; }
+async function exportArchive(sessions = State.calibrationSessions) {
+  if (!sessions.length) { alert('暂无参与者存档可导出'); return; }
   const exportedAt = new Date();
-  const archive = {
-    schema: 'visual-analytics-eye-archive',
-    version: 1,
-    exportedAt: exportedAt.toISOString(),
-    calibrationSessionSeq: State.calibrationSessionSeq,
-    sessions: State.calibrationSessions,
-  };
+  const archive = createArchivePayload(sessions.map(session => ({ ...session, runs: [...session.runs] })));
 
   downloadBlob(
-    getArchiveFilename(exportedAt),
+    getArchiveFilename(exportedAt, sessions.length === 1 ? getParticipantFolderBaseName(sessions[0]) : undefined),
     JSON.stringify(archive, null, 2),
     'application/json;charset=utf-8;'
   );
-  State.archiveDirty = false;
-  State.archiveUnloadPrompted = false;
+  if (sessions === State.calibrationSessions) {
+    State.archiveDirty = false;
+    State.archiveUnloadPrompted = false;
+  }
+  for (const session of archive.sessions) {
+    const participant = getParticipantFolderBaseName(session);
+    for (const run of session.runs) {
+      const recording = await readRunVideo(run.runUuid);
+      if (recording) {
+        downloadBlob(`${participant}-${safeFileName(run.id)}-${cameraRecordingFilename(recording)}`, recording, recording.type);
+      }
+    }
+  }
 }
 
-function getArchiveFilename(date = new Date()) {
-  const participantName = getArchiveParticipantName();
+function getArchiveFilename(date = new Date(), participantName = getArchiveParticipantName()) {
   return `${safeFileName(participantName)}-${formatExportTimestamp(date)}-sign-visual-attention-${createTrackingUuid().slice(0, 8)}.json`;
 }
 
