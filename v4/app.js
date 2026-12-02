@@ -1777,8 +1777,8 @@ function setReportMode(mode = 'single') {
   EL.reportScreen.classList.toggle('report-mode-overall', normalized === 'overall');
   EL.singleAnalysisTab.classList.toggle('active', normalized === 'single');
   EL.overallAnalysisTab.classList.toggle('active', normalized === 'overall');
-  EL.singleAnalysisTab.setAttribute('aria-selected', String(normalized === 'single'));
-  EL.overallAnalysisTab.setAttribute('aria-selected', String(normalized === 'overall'));
+  EL.singleAnalysisTab.setAttribute('aria-pressed', String(normalized === 'single'));
+  EL.overallAnalysisTab.setAttribute('aria-pressed', String(normalized === 'overall'));
 
   if (normalized === 'single') {
     updateReportFromCurrentRun();
@@ -6336,8 +6336,17 @@ function bindEvents() {
   EL.academicBatchCancelBtn?.addEventListener('click', () => hideModal(EL.academicBatchModal));
   EL.academicBatchCancelSecondaryBtn?.addEventListener('click', () => hideModal(EL.academicBatchModal));
   EL.academicBatchStartBtn?.addEventListener('click', startSelectedAcademicBatchExport);
-  EL.singleAnalysisTab.addEventListener('click', () => setReportMode('single'));
-  EL.overallAnalysisTab.addEventListener('click', () => setReportMode('overall'));
+  const reportScrollBehavior = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+  EL.singleAnalysisTab.addEventListener('click', () => {
+    setReportMode('single');
+    EL.reportScreen.scrollIntoView({ behavior: reportScrollBehavior() });
+  });
+  EL.overallAnalysisTab.addEventListener('click', () => {
+    setReportMode('overall');
+    const section = $('overall-analysis-section');
+    section.focus({ preventScroll: true });
+    section.scrollIntoView({ behavior: reportScrollBehavior() });
+  });
   EL.deleteParticipantBtn?.addEventListener('click', deleteCurrentParticipant);
   EL.deleteRunBtn?.addEventListener('click', deleteCurrentRun);
   EL.analysisScopeSelect.addEventListener('change', updateAnalysisDashboard);
@@ -6376,16 +6385,20 @@ function bindEvents() {
   EL.exportDataBtn.addEventListener('click', exportCSV);
   EL.exportPdfBtn.addEventListener('click',  () => window.print());
 
-  // 窗口缩放时重绘报告
+  // Toolbar wrapping and manual controls can resize the canvas without a window resize.
+  const reportCanvasObserver = new ResizeObserver(([entry]) => {
+    if (!entry.contentRect.width || !entry.contentRect.height || !State.currentReportRun) return;
+    stopGazePlayback(false);
+    if (EL.tabHeatmap.classList.contains('active')) drawHeatmap();
+    else drawGazePlot();
+  });
+  reportCanvasObserver.observe(EL.reportCanvas.parentElement);
+
   window.addEventListener('resize', () => {
     updateHeadStillPerimeter();
     if (!EL.homeScreen.classList.contains('hidden') && State.experimentMode === 'screen') refreshCalibrationStatus();
     if (EL.reportScreen.classList.contains('hidden')) return;
     renderExperimentControls();
-    if (!State.currentReportRun) return;
-    stopGazePlayback(false);
-    if (EL.tabHeatmap.classList.contains('active')) drawHeatmap();
-    else drawGazePlot();
     drawManualOverlay();
   });
   window.addEventListener('beforeunload', handleBeforeUnload);

@@ -212,6 +212,7 @@
 
 <!-- ========== 分析报告界面 ========== -->
 <div id="report-screen" class="screen hidden">
+  <div class="report-single-view">
   <div class="report-header">
     <div class="report-header-left">
       <h1 class="report-title">
@@ -236,11 +237,13 @@
     </div>
   </div>
 
-  <div class="report-mode-tabs" role="tablist" aria-label="分析页面切换">
-    <button class="report-mode-tab active" id="single-analysis-tab" type="button">单个数据分析</button>
-    <button class="report-mode-tab" id="overall-analysis-tab" type="button">整体数据分析</button>
+  <div class="report-mode-tabs" role="group" aria-label="分析页面切换">
+    <button class="report-mode-tab active" id="single-analysis-tab" type="button" aria-controls="single-analysis-section" aria-pressed="true">单个数据分析</button>
+    <button class="report-mode-tab" id="overall-analysis-tab" type="button" aria-controls="overall-analysis-section" aria-pressed="false">整体数据分析</button>
   </div>
 
+  <section class="report-single-layout" id="single-analysis-section" aria-labelledby="single-analysis-tab">
+  <div class="report-sidebar">
   <div class="data-workbench">
     <div class="data-panel">
       <div class="data-panel-head">
@@ -321,7 +324,97 @@
     </div>
   </div>
 
-  <section class="analysis-dashboard" aria-label="聚合数据分析">
+  </div>
+
+  <div class="report-viz">
+    <div class="viz-tabs">
+      <button class="viz-tab active" id="tab-heatmap">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+          <circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5"/>
+          <circle cx="8" cy="8" r="3" fill="currentColor" opacity="0.4"/>
+          <circle cx="8" cy="8" r="1.5" fill="currentColor"/>
+        </svg>
+        热力图
+      </button>
+      <button class="viz-tab" id="tab-gazeplot">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+          <circle cx="3" cy="13" r="2" stroke="currentColor" stroke-width="1.5"/>
+          <circle cx="8" cy="5" r="2" stroke="currentColor" stroke-width="1.5"/>
+          <circle cx="13" cy="10" r="2" stroke="currentColor" stroke-width="1.5"/>
+          <path d="M5 5.5L3 11M8.5 6.5L11.5 9" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+        </svg>
+        视线轨迹图
+      </button>
+    </div>
+    <div class="viz-controls">
+      <div class="viz-control-group">
+        <label class="viz-check">
+          <input type="checkbox" id="viz-background-toggle" checked />
+          <span>叠加背景图</span>
+        </label>
+      </div>
+      <div class="viz-control-group viz-time-group">
+        <label>
+          <span>开始</span>
+          <input id="viz-time-start" type="number" min="0" step="0.1" value="0" />
+        </label>
+        <label>
+          <span>结束</span>
+          <input id="viz-time-end" type="number" min="0" step="0.1" placeholder="全部" />
+        </label>
+        <button class="btn btn-ghost" id="viz-time-reset-btn">重置</button>
+      </div>
+      <div class="viz-control-group">
+        <span id="viz-range-status">显示全部数据</span>
+        <label>
+          <span>坐标修正</span>
+          <select id="viz-correction-mode">
+            <option value="raw">原始</option>
+            <option value="shift">中心平移</option>
+            <option value="stretch">范围拉伸</option>
+            <option value="manual">手动修正</option>
+            <option value="auto">自动</option>
+          </select>
+        </label>
+        <button class="btn btn-secondary" id="gaze-playback-btn" disabled>模拟回放</button>
+        <button class="btn btn-primary hidden" id="export-viz-layer-btn">导出透明图层</button>
+        <button class="btn btn-primary hidden" id="export-academic-figure-btn">导出学术图片</button>
+        <button class="btn btn-primary hidden" id="export-academic-batch-btn">批量导出学术图片</button>
+      </div>
+    </div>
+    <div class="manual-correction-panel hidden" id="manual-correction-panel">
+      <div class="manual-correction-group">
+        <label>
+          <span>工具</span>
+          <select id="manual-correction-tool">
+            <option value="transform">移动/变换</option>
+            <option value="erase">涂抹异常点</option>
+            <option value="restore">恢复涂抹点</option>
+          </select>
+        </label>
+        <label>
+          <span>涂抹半径</span>
+          <input id="manual-brush-radius" type="range" min="1" max="12" step="1" value="4" />
+        </label>
+      </div>
+      <div class="manual-correction-readout">
+        <span id="manual-transform-status">偏移 0 / 0 · 缩放 1.00 / 1.00</span>
+        <span id="manual-excluded-status">已涂抹 0 点</span>
+      </div>
+      <div class="manual-correction-actions">
+        <button class="btn btn-ghost" id="manual-reset-btn">重置手动修正</button>
+        <button class="btn btn-primary" id="save-corrected-version-btn">另存为修正版</button>
+      </div>
+    </div>
+    <div class="viz-container">
+      <canvas id="report-canvas"></canvas>
+      <canvas id="manual-correction-canvas" class="manual-correction-canvas hidden"></canvas>
+    </div>
+  </div>
+  </section>
+  </div>
+
+  <section id="overall-analysis-section" class="analysis-dashboard" aria-labelledby="overall-analysis-tab" tabindex="-1">
     <div class="analysis-head">
       <div>
         <h2>聚合分析</h2>
@@ -436,92 +529,6 @@
       <button class="btn btn-primary hidden" id="export-analysis-figure-btn">导出整体分析图</button>
     </div>
   </section>
-
-  <div class="report-viz">
-    <div class="viz-tabs">
-      <button class="viz-tab active" id="tab-heatmap">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-          <circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5"/>
-          <circle cx="8" cy="8" r="3" fill="currentColor" opacity="0.4"/>
-          <circle cx="8" cy="8" r="1.5" fill="currentColor"/>
-        </svg>
-        热力图
-      </button>
-      <button class="viz-tab" id="tab-gazeplot">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-          <circle cx="3" cy="13" r="2" stroke="currentColor" stroke-width="1.5"/>
-          <circle cx="8" cy="5" r="2" stroke="currentColor" stroke-width="1.5"/>
-          <circle cx="13" cy="10" r="2" stroke="currentColor" stroke-width="1.5"/>
-          <path d="M5 5.5L3 11M8.5 6.5L11.5 9" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
-        </svg>
-        视线轨迹图
-      </button>
-    </div>
-    <div class="viz-controls">
-      <div class="viz-control-group">
-        <label class="viz-check">
-          <input type="checkbox" id="viz-background-toggle" checked />
-          <span>叠加背景图</span>
-        </label>
-      </div>
-      <div class="viz-control-group viz-time-group">
-        <label>
-          <span>开始</span>
-          <input id="viz-time-start" type="number" min="0" step="0.1" value="0" />
-        </label>
-        <label>
-          <span>结束</span>
-          <input id="viz-time-end" type="number" min="0" step="0.1" placeholder="全部" />
-        </label>
-        <button class="btn btn-ghost" id="viz-time-reset-btn">重置</button>
-      </div>
-      <div class="viz-control-group">
-        <span id="viz-range-status">显示全部数据</span>
-        <label>
-          <span>坐标修正</span>
-          <select id="viz-correction-mode">
-            <option value="raw">原始</option>
-            <option value="shift">中心平移</option>
-            <option value="stretch">范围拉伸</option>
-            <option value="manual">手动修正</option>
-            <option value="auto">自动</option>
-          </select>
-        </label>
-        <button class="btn btn-secondary" id="gaze-playback-btn" disabled>模拟回放</button>
-        <button class="btn btn-primary hidden" id="export-viz-layer-btn">导出透明图层</button>
-        <button class="btn btn-primary hidden" id="export-academic-figure-btn">导出学术图片</button>
-        <button class="btn btn-primary hidden" id="export-academic-batch-btn">批量导出学术图片</button>
-      </div>
-    </div>
-    <div class="manual-correction-panel hidden" id="manual-correction-panel">
-      <div class="manual-correction-group">
-        <label>
-          <span>工具</span>
-          <select id="manual-correction-tool">
-            <option value="transform">移动/变换</option>
-            <option value="erase">涂抹异常点</option>
-            <option value="restore">恢复涂抹点</option>
-          </select>
-        </label>
-        <label>
-          <span>涂抹半径</span>
-          <input id="manual-brush-radius" type="range" min="1" max="12" step="1" value="4" />
-        </label>
-      </div>
-      <div class="manual-correction-readout">
-        <span id="manual-transform-status">偏移 0 / 0 · 缩放 1.00 / 1.00</span>
-        <span id="manual-excluded-status">已涂抹 0 点</span>
-      </div>
-      <div class="manual-correction-actions">
-        <button class="btn btn-ghost" id="manual-reset-btn">重置手动修正</button>
-        <button class="btn btn-primary" id="save-corrected-version-btn">另存为修正版</button>
-      </div>
-    </div>
-    <div class="viz-container">
-      <canvas id="report-canvas"></canvas>
-      <canvas id="manual-correction-canvas" class="manual-correction-canvas hidden"></canvas>
-    </div>
-  </div>
 
   <div class="report-footer-actions">
     <input type="file" id="import-archive-input" accept="application/json,.json" class="hidden" multiple />
