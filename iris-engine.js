@@ -220,7 +220,7 @@
       this.session = session;
       try {
         const bundle = root.webgazer;
-        bundle.params.faceMeshSolutionPath = new URL('../mediapipe/face_mesh/', document.baseURI).href;
+        bundle.params.faceMeshSolutionPath = new URL('./mediapipe/face_mesh/', document.baseURI).href;
         const stream = await waitForCameraStep(
           () => navigator.mediaDevices.getUserMedia(constraints), signal, 'Camera access', stopMediaStream);
         session.stream = stream;

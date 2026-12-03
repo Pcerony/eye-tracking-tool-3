@@ -1,19 +1,22 @@
 /* ============================================================
    app.js — 眼动追踪工具核心逻辑（真实摄像头版本）
    绝对不使用任何鼠标模拟 / 降级模式。
-   WebGazer 初始化失败 → 显示错误弹窗，禁止继续操作。
+   摄像头初始化失败后可以重试或返回首页。
 ============================================================ */
 
 'use strict';
 
 // ─── 多语言支持 ────────────────────────────────────────────────
-const LANGUAGE_STORAGE_KEY = 'signVisualAttentionLanguage';
+const LANGUAGE_STORAGE_KEY = 'signVisualAttentionLanguage_v4';
 const SUPPORTED_LANGUAGES = new Set(['zh-CN', 'en', 'ja']);
 const I18N_TEXT = {
   en: {
     '纸质模式': 'Paper Mode',
     '屏幕模式': 'Screen Mode',
     '随机顺序': 'Randomize Order',
+    '起始标识': 'Starting sign',
+    '请勿移动头部': 'Please keep your head still',
+    '从现在开始，请勿移动头部，直到屏幕四周的黄色光带消失。': 'From now on, please do not move your head until the yellow border disappears.',
     '纸质': 'Paper',
     '屏幕': 'Screen',
     '实验模式': 'Experiment mode',
@@ -21,6 +24,8 @@ const I18N_TEXT = {
     '实验轮次': 'Experiment rounds',
     '进入下一轮': 'Next round',
     '屏幕校准': 'Screen calibration',
+    '未检测到睁眼，请重试': 'No open eyes detected. Try again.',
+    '注视不稳定，请重试': 'Gaze was unstable. Try again.',
     '请为当前模式重新校准': 'Recalibrate for this mode',
     '注视屏幕上的亮点，每点按空格、Enter、0 或单击确认 3 次。': 'Look at the highlighted dot. Press Space, Enter, 0, or click 3 times per dot.',
     '简版': 'Simple',
@@ -34,7 +39,8 @@ const I18N_TEXT = {
     '基于浏览器的实时眼动追踪工具，无需专业设备，利用摄像头即可进行眼动数据采集、热力图与视线轨迹分析。': 'A browser-based real-time eye-tracking tool that uses a camera for gaze data collection, heatmaps, and gaze-trajectory analysis without specialized hardware.',
     'SIGN Visual Attention v3 · 基于浏览器的实时眼动追踪系统': 'SIGN Visual Attention v3 · Browser-Based Real-Time Eye-Tracking System',
     '正在初始化眼动追踪引擎': 'Initializing eye-tracking engine',
-    '正在加载 WebGazer.js 并请求摄像头权限…': 'Loading WebGazer.js and requesting camera permission...',
+    '正在加载 MediaPipe FaceMesh 并请求摄像头权限…': 'Loading MediaPipe FaceMesh and requesting camera permission...',
+    '校准范围不足，请重新校准。': 'Calibration did not cover enough of the target area. Try again.',
     '眼动追踪初始化失败': 'Eye-tracking initialization failed',
     '无法启动眼动追踪引擎。': 'Unable to start the eye-tracking engine.',
     '请确认已允许浏览器访问摄像头': 'Confirm that camera access is allowed in the browser.',
@@ -42,6 +48,8 @@ const I18N_TEXT = {
     '页面需通过 HTTPS 或 localhost 访问': 'Open this page through HTTPS or localhost.',
     '请确保环境光线充足、面部正对摄像头': 'Keep the face centered and the lighting sufficient.',
     '重试初始化': 'Retry Initialization',
+    '取消并返回首页': 'Cancel and Return Home',
+    '取消校准': 'Cancel Calibration',
     '摄像头选择': 'Camera Selection',
     '流畅摄像头选择': 'Smooth Camera Selection',
     '选择用于眼动追踪的摄像头': 'Select the camera for eye tracking',
@@ -315,6 +323,9 @@ const I18N_TEXT = {
     '纸质模式': '紙モード',
     '屏幕模式': '画面モード',
     '随机顺序': '順序をランダム化',
+    '起始标识': '開始サイン',
+    '请勿移动头部': '頭を動かさないでください',
+    '从现在开始，请勿移动头部，直到屏幕四周的黄色光带消失。': 'これより、画面周囲の黄色い光が消えるまで頭を動かさないでください。',
     '纸质': '紙',
     '屏幕': '画面',
     '实验模式': '実験モード',
@@ -335,7 +346,10 @@ const I18N_TEXT = {
     '基于浏览器的实时眼动追踪工具，无需专业设备，利用摄像头即可进行眼动数据采集、热力图与视线轨迹分析。': '専門機器を使わず、カメラで視線データ収集、ヒートマップ、視線軌跡分析を行えるブラウザベースのリアルタイム視線追跡ツールです。',
     'SIGN Visual Attention v3 · 基于浏览器的实时眼动追踪系统': 'SIGN Visual Attention v3 · ブラウザベースのリアルタイム視線追跡システム',
     '正在初始化眼动追踪引擎': '視線追跡エンジンを初期化しています',
-    '正在加载 WebGazer.js 并请求摄像头权限…': 'WebGazer.js を読み込み、カメラ権限を要求しています...',
+    '正在加载 MediaPipe FaceMesh 并请求摄像头权限…': 'MediaPipe FaceMesh を読み込み、カメラ権限を要求しています...',
+    '未检测到睁眼，请重试': '目が開いていることを確認できませんでした。もう一度お試しください。',
+    '注视不稳定，请重试': '視線が安定していません。もう一度お試しください。',
+    '校准范围不足，请重新校准。': '視線の範囲が不足しています。再度キャリブレーションしてください。',
     '眼动追踪初始化失败': '視線追跡の初期化に失敗しました',
     '无法启动眼动追踪引擎。': '視線追跡エンジンを起動できません。',
     '请确认已允许浏览器访问摄像头': 'ブラウザでカメラアクセスが許可されているか確認してください。',
@@ -343,6 +357,8 @@ const I18N_TEXT = {
     '页面需通过 HTTPS 或 localhost 访问': 'ページは HTTPS または localhost 経由で開いてください。',
     '请确保环境光线充足、面部正对摄像头': '十分な明るさを確保し、顔をカメラの正面に向けてください。',
     '重试初始化': '初期化を再試行',
+    '取消并返回首页': 'キャンセルしてホームへ戻る',
+    '取消校准': 'キャリブレーションを中止',
     '摄像头选择': 'カメラ選択',
     '流畅摄像头选择': 'スムーズなカメラ選択',
     '选择用于眼动追踪的摄像头': '視線追跡に使用するカメラを選択',
@@ -622,6 +638,7 @@ const I18N_PATTERNS = {
     [/^正在启用摄像头：(.+)…$/, match => `Enabling camera: ${match[1]}...`],
     [/^已选择「(.+)」(.+)，请先完成校准$/, match => `Selected "${match[1]}" (${localizeText(match[2])}); complete calibration first.`],
     [/^已校准 · 误差 (\d+)px$/, match => `Calibrated · ${match[1]} px error`],
+    [/^已校准 · 交叉验证误差 (\d+)px$/, match => `Calibrated · ${match[1]} px CV error`],
     [/^(.+) 校准完成$/, match => `${match[1]} calibration complete`],
     [/^(.+) · (打印标识校准|屏幕校准) · 已记录 (\d+) 次$/, match => `${match[1]} · ${match[2] === '屏幕校准' ? 'screen calibration' : 'printed-sign calibration'} · ${match[3]} run${match[3] === '1' ? '' : 's'} recorded`],
     [/^(.+) · (.+)可开始追踪$/, match => `${match[1]} · ${match[2]} is ready for tracking`],
@@ -658,6 +675,7 @@ const I18N_PATTERNS = {
     [/^检测到 (\d+) 个摄像头$/, match => `${match[1]} 台のカメラを検出しました`],
     [/^正在启用摄像头：(.+)…$/, match => `カメラを有効化しています：${match[1]}...`],
     [/^已选择「(.+)」(.+)，请先完成校准$/, match => `「${match[1]}」（${localizeText(match[2])}）を選択しました。先にキャリブレーションを完了してください。`],
+    [/^已校准 · 交叉验证误差 (\d+)px$/, match => `キャリブレーション済み · 交差検証誤差 ${match[1]} px`],
     [/^(.+) 校准完成$/, match => `${match[1]} のキャリブレーション完了`],
     [/^(.+) · 打印标识校准 · 已记录 (\d+) 次$/, match => `${match[1]} · 印刷サインキャリブレーション · ${match[2]} 回記録済み`],
     [/^(.+) · (.+)可开始追踪$/, match => `${match[1]} · ${match[2]} は追跡を開始できます`],
@@ -786,6 +804,7 @@ function applyLanguage(language) {
   );
   if (EL.languageSelect) EL.languageSelect.value = State.language;
   localizeElementTree(document.body);
+  renderExperimentSequencePreview();
 }
 
 function startLanguageObserver() {
@@ -817,11 +836,12 @@ window.alert = message => nativeAlert(localizeText(message));
 // ─── 状态 ──────────────────────────────────────────────────────
 const State = {
   language: getInitialLanguage(),
-  webgazerReady: false,   // WebGazer + 摄像头完全就绪
+  irisTrackerReady: false,   // WebGazer + 摄像头完全就绪
   calibrationDone: false,
   experimentMode: 'paper',
   experimentRounds: buildExperimentRounds('paper', 'a1'),
   calibratedMode: null,
+  headStillMode: null,
   trackingPlane: null,
   trackingImageLoading: false,
   isTracking: false,
@@ -873,10 +893,13 @@ const EL = {
   languageSelect:  $('language-select'),
   loadingOverlay:  $('loading-overlay'),
   loadingStatus:   $('loading-status'),
+  cancelLoadingBtn: $('cancel-loading-btn'),
   errorModal:      $('error-modal'),
   errorMessage:    $('error-message'),
   errorDetail:     $('error-detail'),
   retryInitBtn:    $('retry-init-btn'),
+  errorBackHomeBtn: $('error-back-home-btn'),
+  cancelCalibBtn: $('cancel-calib-btn'),
   academicBatchModal: $('academic-batch-modal'),
   academicBatchSummary: $('academic-batch-summary'),
   academicBatchList: $('academic-batch-list'),
@@ -1011,21 +1034,21 @@ const CALIB_POSITIONS = [
 const A4_SIZE_MM = { width: 297, height: 210 };
 const A4_ASPECT = A4_SIZE_MM.width / A4_SIZE_MM.height;
 const CLICKS_PER_POINT = 3;
-const CALIBRATION_SAMPLES_PER_CONFIRM = 3;
-const CALIBRATION_SAMPLE_INTERVAL_MS = 45;
+const CALIBRATION_SAMPLES_PER_CONFIRM = 6;
+const irisTracker = new IrisEngine.IrisTracker();
 const CALIBRATION_KEYS = new Set([' ', 'Enter', '0']);
 const BUILTIN_IMAGES = [
-  { id: 'a1', name: 'a1', group: 'A', condition: 'control', conditionLabel: '对照组', src: 'A1.png' },
-  { id: 'a2', name: 'a2', group: 'A', condition: 'experiment', conditionLabel: '实验组', src: 'A2.png' },
-  { id: 'b1', name: 'b1', group: 'B', condition: 'control', conditionLabel: '对照组', src: 'B1.png' },
-  { id: 'b2', name: 'b2', group: 'B', condition: 'experiment', conditionLabel: '实验组', src: 'B2.png' },
+  { id: 'a1', name: 'a1', group: 'A', condition: 'control', conditionLabel: '对照组', src: 'stimuli/A1.png' },
+  { id: 'a2', name: 'a2', group: 'A', condition: 'experiment', conditionLabel: '实验组', src: 'stimuli/A2.png' },
+  { id: 'b1', name: 'b1', group: 'B', condition: 'control', conditionLabel: '对照组', src: 'stimuli/B1.png' },
+  { id: 'b2', name: 'b2', group: 'B', condition: 'experiment', conditionLabel: '实验组', src: 'stimuli/B2.png' },
 ];
 function buildExperimentRounds(startMode, startImageId) {
   const orders = {
-    a1: ['a1', 'b2', 'b1', 'a2'],
-    b2: ['b2', 'a1', 'a2', 'b1'],
-    b1: ['b1', 'a2', 'a1', 'b2'],
-    a2: ['a2', 'b1', 'b2', 'a1'],
+    a1: ['a1', 'a2', 'b1', 'b2'],
+    a2: ['a2', 'a1', 'b2', 'b1'],
+    b1: ['b1', 'b2', 'a1', 'a2'],
+    b2: ['b2', 'b1', 'a2', 'a1'],
   };
   const oppositeMode = startMode === 'paper' ? 'screen' : 'paper';
   return orders[startImageId].map((imageId, index) => ({
@@ -1066,11 +1089,24 @@ function getNextRoundIndex() {
   return pending.find(index => index > (runs.at(-1).roundIndex || 0)) || pending[0] || null;
 }
 
+function renderExperimentSequencePreview(rounds = getActiveExperimentRounds()) {
+  $('experiment-sequence-preview').textContent = rounds
+    .map(round => `${localizeText(modeLabel(round.mode))} ${round.imageId}`)
+    .join(' → ');
+}
+
 function renderExperimentControls() {
+  renderImageGallery();
   const rounds = getActiveExperimentRounds();
   const current = getRoundIndex();
   const completed = getCompletedRounds();
-  $('randomize-rounds-btn').disabled = completed.size > 0;
+  const orderLocked = completed.size > 0 || State.isTracking || trackingStopping;
+  $('randomize-rounds-btn').disabled = orderLocked;
+  document.querySelectorAll('[data-starting-sign]').forEach(button => {
+    button.disabled = orderLocked;
+    button.setAttribute('aria-pressed', String(button.dataset.startingSign === rounds[0].imageId));
+  });
+  renderExperimentSequencePreview(rounds);
   document.querySelectorAll('[data-experiment-mode]').forEach(button => {
     button.setAttribute('aria-pressed', String(button.dataset.experimentMode === State.experimentMode));
   });
@@ -1131,6 +1167,7 @@ function showScreen(screenEl) {
   [EL.homeScreen, EL.cameraSelectScreen, EL.cameraAdjustScreen, EL.calibScreen, EL.trackingScreen, EL.reportScreen]
     .forEach(el => el && el.classList.add('hidden'));
   if (screenEl) screenEl.classList.remove('hidden');
+  updateHeadStillPerimeter();
 }
 
 // ─── 错误显示 ──────────────────────────────────────────────────
@@ -1139,6 +1176,7 @@ function showError(msg, detail = '') {
   EL.errorMessage.textContent = msg;
   EL.errorDetail.textContent  = detail ? `错误详情：${detail}` : '';
   showModal(EL.errorModal);
+  EL.errorBackHomeBtn.focus();
 }
 
 // Eye tracking persistence
@@ -1173,12 +1211,12 @@ const trackingDeletes = new Set();
 let trackingSyncActive = false;
 let trackingSyncRequested = false;
 let trackingSyncSettings = { url: '', key: '' };
-const trackingSyncSettingsKey = 'sign-visual-attention-convex';
+const trackingSyncSettingsKey = 'sign-visual-attention-convex-v4';
 
 function openTrackingDb() {
   if (!trackingDb) {
     trackingDb = new Promise((resolve, reject) => {
-      const request = indexedDB.open('SignVisualAttentionDB', 2);
+      const request = indexedDB.open('SignVisualAttentionDB_v4', 2);
       let blocked = false;
       request.onupgradeneeded = event => {
         const db = request.result;
@@ -1331,7 +1369,9 @@ function mergeTrackingRecords(entries) {
       known.add(run.runUuid);
       return true;
     });
-    target.runs = uniquifySessionRunIds([...target.runs, ...added]);
+    target.runs = uniquifySessionRunIds([...target.runs, ...added.map(run => ({
+      ...run, imageSrc: normalizeBuiltinStimulus(run.imageSrc),
+    }))]);
   }
   State.calibrationSessionSeq = Math.max(State.calibrationSessionSeq, State.calibrationSessions.length);
 }
@@ -1680,6 +1720,7 @@ async function deleteCurrentParticipant() {
     State.calibrationSession = null;
     State.calibrationDone = false;
     State.calibratedMode = null;
+    State.headStillMode = null;
     refreshCalibrationStatus();
   }
   const nextSession = State.calibrationSessions[Math.min(sessionIndex, State.calibrationSessions.length - 1)] || null;
@@ -1741,8 +1782,8 @@ function setReportMode(mode = 'single') {
   EL.reportScreen.classList.toggle('report-mode-overall', normalized === 'overall');
   EL.singleAnalysisTab.classList.toggle('active', normalized === 'single');
   EL.overallAnalysisTab.classList.toggle('active', normalized === 'overall');
-  EL.singleAnalysisTab.setAttribute('aria-selected', String(normalized === 'single'));
-  EL.overallAnalysisTab.setAttribute('aria-selected', String(normalized === 'overall'));
+  EL.singleAnalysisTab.setAttribute('aria-pressed', String(normalized === 'single'));
+  EL.overallAnalysisTab.setAttribute('aria-pressed', String(normalized === 'overall'));
 
   if (normalized === 'single') {
     updateReportFromCurrentRun();
@@ -1870,8 +1911,8 @@ function clamp01(value) {
 function createA4PlaneRect(topOffset = 0, bottomOffset = 0) {
   const sideMargin = Math.max(24, Math.min(72, window.innerWidth * 0.06));
   const verticalMargin = 28;
-  const availableW = Math.max(240, window.innerWidth - sideMargin * 2);
-  const availableH = Math.max(320, window.innerHeight - topOffset - bottomOffset - verticalMargin * 2);
+  const availableW = Math.max(1, window.innerWidth - sideMargin * 2);
+  const availableH = Math.max(1, window.innerHeight - topOffset - bottomOffset - verticalMargin * 2);
   let width = Math.min(availableW, availableH * A4_ASPECT);
   let height = width / A4_ASPECT;
 
@@ -1958,11 +1999,14 @@ function wait(ms) {
 }
 
 function resetTrackingAvailability(text = '摄像头已关闭，请重新校准后开始追踪') {
-  State.webgazerReady = false;
+  $('head-still-start-modal').close();
+  State.irisTrackerReady = false;
   State.calibrationDone = false;
   State.calibratedMode = null;
+  State.headStillMode = null;
   State.isTracking = false;
   State.activeCameraDeviceId = '';
+  updateHeadStillPerimeter();
 
   EL.calibStatusIndicator.className = 'status-indicator status-pending';
   EL.calibStatusLabel.textContent = '未校准';
@@ -1977,27 +2021,47 @@ function resetTrackingAvailability(text = '摄像头已关闭，请重新校准�
 }
 
 function stopCameraStream() {
-  const video = document.getElementById('webgazerVideoFeed');
-  if (video && video.srcObject) {
-    video.srcObject.getTracks().forEach(track => track.stop());
-  }
-  try { webgazer.pause(); } catch (_) {}
-  try { webgazer.end(); } catch (_) {}
-  ['webgazerVideoFeed', 'webgazerVideoContainer',
-   'webgazerFaceOverlay', 'webgazerFaceFeedbackBox', 'webgazerGazeDot']
-    .forEach(id => document.getElementById(id)?.remove());
+  irisTracker.end();
   State.activeCameraDeviceId = '';
 }
 
+let cameraPreviewRequest;
+let cameraFlowGeneration = 0;
+
 function stopCameraSelectPreview() {
+  cameraPreviewRequest?.abort();
+  cameraPreviewRequest = null;
   if (State.cameraSelectPreviewStream) {
-    State.cameraSelectPreviewStream.getTracks().forEach(track => track.stop());
+    IrisEngine.stopMediaStream(State.cameraSelectPreviewStream);
   }
   State.cameraSelectPreviewStream = null;
   if (EL.cameraSelectVideo) {
     EL.cameraSelectVideo.pause();
     EL.cameraSelectVideo.srcObject = null;
   }
+}
+
+function newCameraPreviewRequest() {
+  stopCameraSelectPreview();
+  cameraPreviewRequest = new AbortController();
+  return cameraPreviewRequest.signal;
+}
+
+function returnHomeFromCameraFlow() {
+  cameraFlowGeneration++;
+  stopCameraSelectPreview();
+  stopCameraAdjustmentPreview();
+  stopCameraStream();
+  State.cameraSelectContinuing = false;
+  State.calibrationScreenStarting = false;
+  State.calibrationRecording = false;
+  State.calibPoints = [];
+  resetTrackingAvailability();
+  hideModal(EL.loadingOverlay);
+  hideModal(EL.errorModal);
+  showScreen(EL.homeScreen);
+  updateHomeDataSummary();
+  EL.startCalibBtn.focus();
 }
 
 function getCameraConstraints(deviceId = State.selectedCameraDeviceId) {
@@ -2034,6 +2098,7 @@ function populateCameraDeviceSelect() {
 }
 
 async function refreshCameraDevices() {
+  if (!isCameraSelectScreenActive() || State.cameraSelectContinuing) return false;
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !navigator.mediaDevices.enumerateDevices) {
     showError(
       '您的浏览器不支持摄像头选择',
@@ -2042,13 +2107,18 @@ async function refreshCameraDevices() {
     return false;
   }
 
+  const signal = newCameraPreviewRequest();
   EL.cameraSelectStatus.textContent = '正在请求摄像头权限…';
 
   try {
-    const permissionStream = await navigator.mediaDevices.getUserMedia({ video: true });
-    permissionStream.getTracks().forEach(track => track.stop());
+    const permissionStream = await IrisEngine.waitForCameraStep(
+      () => navigator.mediaDevices.getUserMedia({ video: true }), signal, 'Camera permission', IrisEngine.stopMediaStream);
+    IrisEngine.stopMediaStream(permissionStream);
+    signal.throwIfAborted();
 
-    const devices = await navigator.mediaDevices.enumerateDevices();
+    const devices = await IrisEngine.waitForCameraStep(
+      () => navigator.mediaDevices.enumerateDevices(), signal, 'Camera discovery');
+    signal.throwIfAborted();
     State.cameraDevices = devices.filter(device => device.kind === 'videoinput');
     populateCameraDeviceSelect();
 
@@ -2058,25 +2128,33 @@ async function refreshCameraDevices() {
     }
 
     EL.cameraSelectStatus.textContent = `检测到 ${State.cameraDevices.length} 个摄像头`;
-    await startCameraSelectPreview(State.selectedCameraDeviceId);
-    return true;
+    return await startCameraSelectPreview(State.selectedCameraDeviceId, signal);
   } catch (err) {
-    handleCameraAccessError(err, '无法读取摄像头列表');
+    if (!signal.aborted) handleCameraAccessError(err, '无法读取摄像头列表');
     return false;
   }
 }
 
-async function startCameraSelectPreview(deviceId) {
-  stopCameraSelectPreview();
-  if (!deviceId) return;
+async function startCameraSelectPreview(deviceId, signal = newCameraPreviewRequest()) {
+  if (!deviceId) return false;
 
   try {
-    const stream = await navigator.mediaDevices.getUserMedia(getCameraConstraints(deviceId));
+    const stream = await IrisEngine.waitForCameraStep(
+      () => navigator.mediaDevices.getUserMedia(getCameraConstraints(deviceId)), signal, 'Camera preview', IrisEngine.stopMediaStream);
+    if (signal.aborted) {
+      IrisEngine.stopMediaStream(stream);
+      return false;
+    }
     State.cameraSelectPreviewStream = stream;
     EL.cameraSelectVideo.srcObject = stream;
-    await EL.cameraSelectVideo.play();
+    await IrisEngine.waitForCameraStep(() => EL.cameraSelectVideo.play(), signal, 'Camera preview playback');
+    return !signal.aborted;
   } catch (err) {
-    handleCameraAccessError(err, '无法预览所选摄像头');
+    if (!signal.aborted) {
+      stopCameraSelectPreview();
+      handleCameraAccessError(err, '无法预览所选摄像头');
+    }
+    return false;
   }
 }
 
@@ -2097,28 +2175,6 @@ function handleCameraAccessError(err, fallbackMessage = '摄像头访问失败')
   showError(msg, `${name}: ${err?.message || err}`);
 }
 
-// ─── WebGazer 视频元素处理 ─────────────────────────────────────
-// 必须保持 display:block（否则部分浏览器停止处理视频帧）
-// 但通过 position:fixed + top/left:-9999px 移出屏幕
-function hideWebGazerElements() {
-  // 视频及容器
-  ['webgazerVideoFeed', 'webgazerVideoContainer',
-   'webgazerFaceOverlay', 'webgazerFaceFeedbackBox'].forEach(id => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.style.cssText = `
-      display: block !important;
-      position: fixed !important;
-      top: -9999px !important;
-      left: -9999px !important;
-      width: 1px !important;
-      height: 1px !important;
-      opacity: 0 !important;
-      pointer-events: none !important;
-      z-index: -999 !important;
-    `;
-  });
-}
 
 function stopCameraAdjustmentPreview() {
   if (!EL.cameraAdjustVideo) return;
@@ -2127,6 +2183,7 @@ function stopCameraAdjustmentPreview() {
 }
 
 function syncCameraAdjustmentPreview() {
+  if (!isCameraAdjustScreenActive()) return false;
   const sourceVideo = document.getElementById('webgazerVideoFeed');
   const stream = sourceVideo && sourceVideo.srcObject;
 
@@ -2140,6 +2197,7 @@ function syncCameraAdjustmentPreview() {
   }
 
   EL.cameraAdjustVideo.play().catch(() => {
+    if (EL.cameraAdjustVideo.srcObject !== stream) return;
     EL.cameraAdjustStatus.textContent = '请点击预览区域或继续按钮以激活摄像头画面';
   });
   EL.cameraAdjustStatus.textContent = '请让双眼位于画面中央，并保持面部清晰可见';
@@ -2166,43 +2224,12 @@ function isCameraAdjustScreenActive() {
   return EL.cameraAdjustScreen && !EL.cameraAdjustScreen.classList.contains('hidden');
 }
 
-function disableWebGazerMouseCalibration() {
-  if (typeof webgazer === 'undefined') return;
-
-  try {
-    webgazer.removeMouseEventListeners();
-  } catch (_) {}
-
-  if (!webgazer.__eyeTrackMouseCalibrationDisabled) {
-    try {
-      webgazer.__eyeTrackOriginalAddMouseEventListeners = webgazer.addMouseEventListeners;
-      webgazer.addMouseEventListeners = () => webgazer;
-      webgazer.__eyeTrackMouseCalibrationDisabled = true;
-    } catch (_) {}
-  }
-}
-
-function blockCalibrationMouseMove(event) {
-  if (!isCalibrationScreenActive()) return;
-  event.preventDefault();
-  event.stopImmediatePropagation();
-}
-
-// ─── WebGazer 初始化（唯一真实入口，无降级）───────────────────
-async function initWebGazer() {
-  if (State.webgazerReady && State.activeCameraDeviceId === State.selectedCameraDeviceId) return true;
-  if (State.webgazerReady && State.activeCameraDeviceId !== State.selectedCameraDeviceId) {
+// ─── MediaPipe iris tracker───────────────────
+async function initIrisTracker(generation) {
+  if (State.irisTrackerReady && State.activeCameraDeviceId === State.selectedCameraDeviceId) return true;
+  if (State.irisTrackerReady && State.activeCameraDeviceId !== State.selectedCameraDeviceId) {
     stopCameraStream();
-    State.webgazerReady = false;
-  }
-
-  // 检查 WebGazer 是否加载成功
-  if (typeof webgazer === 'undefined') {
-    showError(
-      '无法加载 WebGazer.js 眼动追踪引擎',
-      'webgazer 全局对象未定义，请检查 webgazer.js 文件是否存在'
-    );
-    return false;
+    State.irisTrackerReady = false;
   }
 
   // 检查浏览器是否支持摄像头
@@ -2220,23 +2247,13 @@ async function initWebGazer() {
     : '正在启用摄像头…';
 
   try {
-    const stream = await navigator.mediaDevices.getUserMedia(getCameraConstraints());
-    stream.getTracks().forEach(t => t.stop());
-  } catch (permErr) {
-    handleCameraAccessError(permErr, '摄像头访问被拒绝，无法启动眼动追踪');
-    return false;
-  }
-
-  EL.loadingStatus.textContent = '正在初始化眼动追踪模型，请稍候…';
-
-  try {
     // 注册 gaze listener——此函数只记录数据，不含任何模拟逻辑
-    webgazer.setGazeListener((data, clock) => {
+    await irisTracker.begin(getCameraConstraints(), (data, clock) => {
       if (!data) return;
       const calibrating = isCalibrationScreenActive();
       const tracking = State.isTracking && !EL.trackingScreen.classList.contains('hidden');
       if (!calibrating && !tracking) return;
-      const { x, y } = data;
+      const { x, y, rawX, rawY } = data;
 
       // 校准界面：实时视线光标
       if (calibrating) {
@@ -2250,8 +2267,8 @@ async function initWebGazer() {
         State.gazeHistory.push({
           x,
           y,
-          rawX: x,
-          rawY: y,
+          rawX,
+          rawY,
           a4X: paperPoint.x,
           a4Y: paperPoint.y,
           a4Xmm: paperPoint.xMm,
@@ -2260,32 +2277,29 @@ async function initWebGazer() {
           timestamp: clock,
         });
       }
+    }, error => {
+      if (generation !== cameraFlowGeneration) return;
+      if (State.isTracking) void stopTracking({ interrupted: true });
+      State.calibPoints = [];
+      State.calibrationRecording = false;
+      stopCameraStream();
+      resetTrackingAvailability();
+      showError('眼动追踪引擎启动失败，请确认摄像头正常并重试。', String(error));
     });
 
-    await webgazer.setCameraConstraints(getCameraConstraints());
-    await webgazer
-      .setRegression('ridge')
-      .saveDataAcrossSessions(false)
-      .begin();
-
-    // 禁用默认鼠标校准（会引入偏差）
-    disableWebGazerMouseCalibration();
-    // 隐藏 WebGazer 自带的视频预览和红点
-    webgazer.showVideoPreview(false).showPredictionPoints(false);
-
-    // 将视频元素移出可视区域（但保持活跃以维持视频帧处理）
-    setTimeout(hideWebGazerElements, 600);
-    setTimeout(hideWebGazerElements, 1500); // 二次确保
-
-    State.webgazerReady = true;
+    if (generation !== cameraFlowGeneration) return false;
+    State.irisTrackerReady = true;
     State.activeCameraDeviceId = State.selectedCameraDeviceId;
-    hideModal(EL.loadingOverlay);
-    showScreen(EL.homeScreen);
-    console.log('[EyeTrack] WebGazer 初始化成功，摄像头已就绪');
+    console.log('[EyeTrack] Iris tracker ready，摄像头已就绪');
     return true;
 
   } catch (err) {
-    console.error('[EyeTrack] WebGazer.begin() 失败:', err);
+    if (generation !== cameraFlowGeneration) return false;
+    console.error('[EyeTrack] Iris tracker startup failed:', err);
+    if (['NotAllowedError', 'NotFoundError', 'NotReadableError', 'OverconstrainedError'].includes(err.name)) {
+      handleCameraAccessError(err);
+      return false;
+    }
     showError(
       '眼动追踪引擎启动失败，请确认摄像头正常并重试。',
       String(err)
@@ -2314,9 +2328,10 @@ function buildCalibrationPoints() {
     const { innerWidth: width, innerHeight: height } = window;
     const headerH = document.getElementById('calibration-header')?.offsetHeight ?? 90;
     const top = Math.max(headerH + 24, height * 0.08);
-    const bottom = height * 0.93;
+    const bottom = Math.min(height * 0.93, height - 42);
     const middle = top < height * 0.50 ? height * 0.50 : (top + bottom) / 2;
-    const grid = [top, middle, bottom].flatMap(y => [0.08, 0.50, 0.92].map(x => ({ x: x * width, y })));
+    const left = Math.max(width * 0.08, 42);
+    const grid = [top, middle, bottom].flatMap(y => [left, width / 2, width - left].map(x => ({ x, y })));
     targets = [0, 8, 2, 6, 4, 1, 7, 3, 5].map(index => grid[index]);
   }
 
@@ -2363,50 +2378,46 @@ function activateCalibPoint(index) {
   });
 }
 
-async function resetWebGazerCalibrationData() {
-  disableWebGazerMouseCalibration();
-
-  try {
-    localStorage.removeItem('webgazerGlobalData');
-    localStorage.removeItem('webgazerGlobalSettings');
-  } catch (_) {}
-
-  try {
-    if (typeof webgazer?.clearData === 'function') {
-      await webgazer.clearData();
-    }
-  } catch (err) {
-    console.warn('[EyeTrack] 清除旧校准数据失败:', err);
-  }
-
-  try {
-    webgazer.saveDataAcrossSessions(false);
-  } catch (_) {}
-
-  disableWebGazerMouseCalibration();
+function filterIrisCalibrationSamples(samples) {
+  const median = values => {
+    const sorted = [...values].sort((a, b) => a - b);
+    const middle = Math.floor(sorted.length / 2);
+    return (sorted[middle] + sorted[Math.ceil(sorted.length / 2) - 1]) / 2;
+  };
+  // Absolute tolerances keep quantized or nearly constant features from over-rejecting.
+  const limits = [0.012, 0.005, 0.015, 0.012].map((floor, i) => {
+    const values = samples.map(sample => sample.features[i + 1]);
+    const center = median(values);
+    return { center, radius: Math.max(floor, 4.5 * median(values.map(value => Math.abs(value - center)))) };
+  });
+  return samples.filter(sample => limits.every(({ center, radius }, i) =>
+    Math.abs(sample.features[i + 1] - center) <= radius));
 }
 
-async function recordWebGazerCalibrationSamples(point) {
-  disableWebGazerMouseCalibration();
-
-  for (let i = 0; i < CALIBRATION_SAMPLES_PER_CONFIRM; i++) {
-    if (!isCalibrationScreenActive() || State.calibPoints[State.currentCalibIndex] !== point) return;
-    try {
-      if (typeof webgazer.getCurrentPrediction === 'function') {
-        await webgazer.getCurrentPrediction();
+async function recordIrisCalibrationSamples(point, pointIndex) {
+  const start = performance.now();
+  const samples = [];
+  let lastFrame = start;
+  while (performance.now() - start < 1800) {
+    if (!isCalibrationScreenActive() || State.calibPoints[State.currentCalibIndex] !== point) return false;
+    const frame = irisTracker.latest;
+    if (frame && frame.now > lastFrame && frame.now >= start) {
+      samples.push({ features: frame.features, x: point.x, y: point.y, pointIndex });
+      lastFrame = frame.now;
+      if (samples.length === CALIBRATION_SAMPLES_PER_CONFIRM) {
+        const inliers = filterIrisCalibrationSamples(samples);
+        if (inliers.length >= 4) {
+          irisTracker.samples.push(...inliers);
+          return true;
+        }
+        EL.calibStatusText.textContent = localizeText('注视不稳定，请重试');
+        return false;
       }
-      if (!isCalibrationScreenActive() || State.calibPoints[State.currentCalibIndex] !== point) return;
-      webgazer.recordScreenPosition(point.x, point.y, 'click');
-    } catch (err) {
-      console.warn('[EyeTrack] 校准样本记录失败:', err);
     }
-
-    if (i < CALIBRATION_SAMPLES_PER_CONFIRM - 1) {
-      await wait(CALIBRATION_SAMPLE_INTERVAL_MS);
-    }
+    await wait(25);
   }
-
-  disableWebGazerMouseCalibration();
+  EL.calibStatusText.textContent = '未检测到睁眼，请重试';
+  return false;
 }
 
 async function confirmCurrentCalibrationPoint() {
@@ -2421,7 +2432,8 @@ async function recordCalibrationPoint(index) {
 
   State.calibrationRecording = true;
   try {
-    await recordWebGazerCalibrationSamples(point);
+    if (!await recordIrisCalibrationSamples(point, index)) return;
+    EL.calibStatusText.textContent = State.experimentMode === 'screen' ? '屏幕校准' : '校准进行中';
     if (!isCalibrationScreenActive() || State.calibPoints[index] !== point) return;
 
     point.clicks++;
@@ -2436,6 +2448,9 @@ async function recordCalibrationPoint(index) {
 
     if (point.clicks >= CLICKS_PER_POINT) {
       point.done = true;
+      if (State.calibPoints.filter(p => p.done).length >= 4) {
+        try { irisTracker.model = IrisEngine.fitRidge(irisTracker.samples); } catch (_) {}
+      }
       point.el.classList.add('done');
       point.el.style.transform = 'translate(-50%,-50%) scale(1)';
       prog.textContent = '';
@@ -2457,29 +2472,30 @@ async function recordCalibrationPoint(index) {
 
 function handleCalibrationMouseConfirm(event) {
   if (!isCalibrationScreenActive()) return;
+  if (EL.errorModal.classList.contains('active')) return;
   if (event.button !== 0) return;
-  if (event.target.matches('input, textarea, select, button, a')) return;
+  if (event.target.closest('input, textarea, select, button, a')) return;
 
   event.preventDefault();
   event.stopImmediatePropagation();
-  disableWebGazerMouseCalibration();
   confirmCurrentCalibrationPoint();
 }
 
 function handleCalibrationKeydown(event) {
   if (event.repeat) return;
   if (!isCalibrationScreenActive()) return;
-  if (event.target.matches('input, textarea, select')) return;
+  if (EL.errorModal.classList.contains('active')) return;
+  if (event.target.matches('input, textarea, select, button, a')) return;
   if (!CALIBRATION_KEYS.has(event.key) && event.code !== 'Numpad0') return;
 
   event.preventDefault();
   event.stopImmediatePropagation();
-  disableWebGazerMouseCalibration();
   confirmCurrentCalibrationPoint();
 }
 
 function handlePreCalibrationStepKeydown(event) {
   if (event.repeat) return;
+  if (EL.loadingOverlay.classList.contains('active') || EL.errorModal.classList.contains('active')) return;
   if (event.key !== ' ' && event.code !== 'Space') return;
   if (event.target.matches('input, textarea, select, button, a')) return;
 
@@ -2493,7 +2509,7 @@ function handlePreCalibrationStepKeydown(event) {
   if (isCameraAdjustScreenActive()) {
     event.preventDefault();
     event.stopImmediatePropagation();
-    beginCalibrationScreen();
+    showHeadStillStartModal();
   }
 }
 
@@ -2505,32 +2521,54 @@ function updateCalibProgress() {
   EL.calibProgressPct.textContent  = pct + '%';
 }
 
-function onCalibrationComplete() {
+async function onCalibrationComplete() {
   if (!isCalibrationScreenActive() || State.calibPoints.length !== CALIB_POSITIONS.length
       || !State.calibPoints.every(point => point.done)) return;
-  const points = State.calibPoints;
   const mode = State.experimentMode;
   EL.calibStatusText.textContent = '校准完成！';
   EL.calibProgressFill.style.background = 'linear-gradient(90deg, #d3ad3f, #b9c64b, #83963a)';
 
-  setTimeout(() => {
-    if (!isCalibrationScreenActive() || State.calibPoints !== points || State.experimentMode !== mode) return;
-    const session = State.calibrationSession;
-    const completed = getCompletedRounds().size;
-    if (session?.label === EL.participantIdInput.value.trim()
-        && completed > 0 && completed < getActiveExperimentRounds().length) {
-      if (mode === 'paper') session.a4Plane = { ...State.currentA4Plane };
-    } else {
-      createCalibrationSession();
-    }
-    void persistTrackingRecord(State.calibrationSession);
-    State.calibrationDone = true;
-    State.calibratedMode = State.experimentMode;
-    EL.gazeCursor.classList.add('hidden');
-    showScreen(EL.homeScreen);
-    refreshCalibrationStatus();
-    renderExperimentControls();
-  }, 1000);
+  try {
+    irisTracker.model = IrisEngine.fitRidge(irisTracker.samples);
+  } catch (error) {
+    void beginCalibrationScreen();
+    showError('校准范围不足，请重新校准。', String(error));
+    return;
+  }
+  const session = State.calibrationSession;
+  const completed = getCompletedRounds().size;
+  const continuing = session?.label === EL.participantIdInput.value.trim() &&
+    completed > 0 && completed < getActiveExperimentRounds().length;
+  if (!continuing) createCalibrationSession();
+  else if (mode === 'paper') session.a4Plane = { ...State.currentA4Plane };
+  const { cvErrorX, cvErrorY, lambdaX, lambdaY, weightsX, weightsY } = irisTracker.model;
+  State.calibrationSession.calibrationQuality = {
+    engine: 'v4-iris-linear',
+    cvErrorX, cvErrorY, lambdaX, lambdaY, weightsX, weightsY,
+    sampleCount: irisTracker.samples.length,
+  };
+  void persistTrackingRecord(State.calibrationSession);
+  State.calibrationDone = true;
+  State.calibratedMode = mode;
+  EL.gazeCursor.classList.add('hidden');
+
+  const completedRounds = getCompletedRounds();
+  const next = getActiveExperimentRounds().find((round, index) =>
+    round.mode === State.calibratedMode && !completedRounds.has(index + 1));
+  if (next) selectImage(next.imageId, mode, { preserveRoundOrder: true });
+  try {
+    if (getSelectedImage()) await startTracking();
+  } catch (error) {
+    console.error('Could not start tracking after calibration', error);
+    returnHomeFromCameraFlow();
+    return;
+  }
+  if (!isCalibrationScreenActive()) return;
+
+  State.headStillMode = null;
+  showScreen(EL.homeScreen);
+  refreshCalibrationStatus();
+  renderExperimentControls();
 }
 
 // ─── 内置图片选择 ───────────────────────────────────────────────
@@ -2551,47 +2589,126 @@ function initializeBuiltinImages() {
   selectImage(State.selectedImageId || State.uploadedImages[0]?.id);
 }
 
-function selectImage(id, mode = State.experimentMode) {
+function selectImage(id, mode = State.experimentMode, { preserveRoundOrder = false } = {}) {
   const image = State.uploadedImages.find(item => item.id === id);
   if (!image) return;
 
   State.experimentMode = mode;
   State.selectedImageId = image.id;
   State.uploadedImageSrc = image.src;
-  if (image.group !== 'external') updateExperimentRounds(image.id);
-  renderImageGallery();
+  if (!preserveRoundOrder && image.group !== 'external') updateExperimentRounds(image.id);
 
   refreshCalibrationStatus();
   renderExperimentControls();
 }
 
+const galleryMoves = new WeakMap();
+
+function createImageThumb(image, isBuiltin) {
+  const item = document.createElement('div');
+  item.className = isBuiltin ? 'image-thumb builtin-image-thumb' : 'image-thumb';
+  item.dataset.imageId = image.id;
+  item.tabIndex = 0;
+  item.setAttribute('role', 'button');
+  item.addEventListener('click', () => selectImage(image.id));
+  item.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    selectImage(image.id);
+  });
+
+  const img = document.createElement('img');
+  img.src = image.src;
+  img.alt = image.name;
+
+  const name = document.createElement('span');
+  name.className = 'image-thumb-name';
+  name.textContent = `${image.name} · ${image.conditionLabel}`;
+  item.append(img, name);
+
+  if (isBuiltin) {
+    const overlay = document.createElement('span');
+    overlay.className = 'image-thumb-round';
+    overlay.setAttribute('aria-hidden', 'true');
+    const step = document.createElement('span');
+    step.className = 'image-thumb-step';
+    const mode = document.createElement('span');
+    mode.className = 'image-thumb-mode';
+    overlay.append(step, mode);
+    item.append(overlay);
+  }
+  return item;
+}
+
 function renderImageGallery() {
-  EL.imageGallery.innerHTML = '';
+  const gallery = EL.imageGallery;
+  const previous = Array.from(gallery.children);
+  const thumbs = new Map(previous.map(item => [item.dataset.imageId, item]));
+  const rounds = getActiveExperimentRounds();
+  const roundPositions = new Map(rounds.map((round, index) => [round.imageId, index]));
+  const completed = getCompletedRounds();
+  const images = [...State.uploadedImages].sort((a, b) =>
+    (roundPositions.get(a.id) ?? rounds.length) - (roundPositions.get(b.id) ?? rounds.length));
+  const items = images.map(image =>
+    thumbs.get(image.id) ?? createImageThumb(image, roundPositions.has(image.id)));
+  const orderChanged = previous.length !== items.length || items.some((item, i) => item !== previous[i]);
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const first = new Map();
 
-  State.uploadedImages.forEach((image, index) => {
-    const item = document.createElement('div');
-    item.className = `image-thumb builtin-image-thumb${image.id === State.selectedImageId ? ' selected' : ''}`;
-    item.tabIndex = 0;
-    item.setAttribute('role', 'button');
-    item.setAttribute('aria-pressed', String(image.id === State.selectedImageId));
-    item.setAttribute('aria-label', `选择图片 ${index + 1}: ${image.name}，${image.conditionLabel}`);
-    item.addEventListener('click', () => selectImage(image.id));
-    item.addEventListener('keydown', event => {
-      if (event.key !== 'Enter' && event.key !== ' ') return;
-      event.preventDefault();
-      selectImage(image.id);
+  if (orderChanged || reducedMotion) {
+    // Read the current visual positions before canceling an interrupted move.
+    if (!reducedMotion) previous.forEach(item => first.set(item, item.getBoundingClientRect()));
+    previous.forEach(item => {
+      galleryMoves.get(item)?.cancel();
+      galleryMoves.delete(item);
     });
+  }
 
-    const img = document.createElement('img');
-    img.src = image.src;
-    img.alt = image.name;
+  const focused = document.activeElement;
+  const current = new Set(items);
+  previous.forEach(item => {
+    if (!current.has(item)) item.remove();
+  });
+  items.forEach((item, index) => {
+    const image = images[index];
+    const selected = image.id === State.selectedImageId;
+    item.classList.toggle('selected', selected);
+    item.setAttribute('aria-pressed', String(selected));
+    item.setAttribute('aria-label', `选择图片 ${index + 1}: ${image.name}，${image.conditionLabel}`);
+    const roundIndex = roundPositions.get(image.id);
+    if (roundIndex !== undefined) {
+      const step = item.querySelector('.image-thumb-step');
+      const mode = item.querySelector('.image-thumb-mode');
+      const done = completed.has(roundIndex + 1);
+      const number = String(roundIndex + 1);
+      const modeText = done ? '\u2713' : modeLabel(rounds[roundIndex].mode);
+      if (step.textContent !== number) step.textContent = number;
+      if (mode.textContent !== localizeText(modeText)) mode.textContent = modeText;
+      item.setAttribute('aria-description', localizeText(done ? '已完成' : modeText));
+    }
+    if (gallery.children[index] !== item) gallery.insertBefore(item, gallery.children[index] ?? null);
+  });
+  if (current.has(focused) && focused !== document.activeElement) focused.focus({ preventScroll: true });
 
-    const name = document.createElement('span');
-    name.className = 'image-thumb-name';
-    name.textContent = `${image.name} · ${image.conditionLabel}`;
-
-    item.append(img, name);
-    EL.imageGallery.appendChild(item);
+  const moves = items.flatMap(item => {
+    const start = first.get(item);
+    if (!start) return [];
+    const end = item.getBoundingClientRect();
+    const dx = start.left - end.left;
+    const dy = start.top - end.top;
+    return dx || dy ? [{ item, dx, dy }] : [];
+  });
+  moves.forEach(({ item, dx, dy }) => {
+    const move = item.animate(
+      [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }],
+      { duration: 360, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+    );
+    move.pause();
+    move.currentTime = 0;
+    galleryMoves.set(item, move);
+    requestAnimationFrame(() => {
+      if (galleryMoves.get(item) === move) move.play();
+    });
   });
 }
 
@@ -2650,6 +2767,7 @@ async function beginCameraSelectScreen() {
 }
 
 async function handleCameraDeviceChange() {
+  if (State.cameraSelectContinuing) return;
   State.selectedCameraDeviceId = EL.cameraDeviceSelect.value;
   await startCameraSelectPreview(State.selectedCameraDeviceId);
 }
@@ -2663,24 +2781,47 @@ async function handleCameraSelectContinue() {
   }
 
   State.cameraSelectContinuing = true;
+  const generation = cameraFlowGeneration;
   try {
     stopCameraSelectPreview();
     showModal(EL.loadingOverlay);
+    EL.cancelLoadingBtn.focus();
     EL.loadingStatus.textContent = '正在启用所选摄像头…';
-    const ready = await initWebGazer();
-    if (ready) beginCameraAdjustmentScreen();
+    const ready = await initIrisTracker(generation);
+    if (ready && generation === cameraFlowGeneration) {
+      hideModal(EL.loadingOverlay);
+      beginCameraAdjustmentScreen();
+      EL.cameraAdjustContinueBtn.focus();
+    }
   } finally {
-    State.cameraSelectContinuing = false;
+    if (generation === cameraFlowGeneration) State.cameraSelectContinuing = false;
   }
 }
 
 function beginCameraAdjustmentScreen() {
-  try { webgazer.resume(); } catch (_) {}
+  try { irisTracker.resume(); } catch (_) {}
   EL.gazeCursor.classList.add('hidden');
   showScreen(EL.cameraAdjustScreen);
   syncCameraAdjustmentPreview();
-  setTimeout(syncCameraAdjustmentPreview, 300);
-  setTimeout(syncCameraAdjustmentPreview, 1000);
+  const generation = cameraFlowGeneration;
+  for (const delay of [300, 1000]) {
+    setTimeout(() => {
+      if (generation === cameraFlowGeneration) syncCameraAdjustmentPreview();
+    }, delay);
+  }
+}
+
+function showHeadStillStartModal() {
+  const modal = $('head-still-start-modal');
+  if (!modal.open) modal.showModal();
+}
+
+function confirmHeadStillStart() {
+  const modal = $('head-still-start-modal');
+  if (!modal.open) return;
+  modal.close();
+  State.headStillMode = State.experimentMode;
+  void beginCalibrationScreen();
 }
 
 async function beginCalibrationScreen() {
@@ -2690,8 +2831,7 @@ async function beginCalibrationScreen() {
     State.calibrationDone = false;
     State.calibPoints = [];
     stopCameraAdjustmentPreview();
-    try { webgazer.resume(); } catch (_) {}
-    disableWebGazerMouseCalibration();
+    try { irisTracker.resume(); } catch (_) {}
     const screenMode = State.experimentMode === 'screen';
     EL.calibScreen.classList.toggle('screen-experiment', screenMode);
     EL.calibScreen.querySelector('.calib-hint').textContent = screenMode
@@ -2699,11 +2839,10 @@ async function beginCalibrationScreen() {
       : '参与者注视打印校准纸上的当前编号点；操作员按 Space / Enter / 0，或单击鼠标左键确认当前点 3 次';
     showScreen(EL.calibScreen);
     EL.calibStatusText.textContent = '正在重置旧校准数据…';
-    await resetWebGazerCalibrationData();
+    irisTracker.reset();
     EL.calibStatusText.textContent = screenMode ? '屏幕校准' : '校准进行中';
     buildCalibrationPoints();
-    EL.gazeCursor.classList.remove('hidden');
-    disableWebGazerMouseCalibration();
+    EL.gazeCursor.classList.add('hidden');
   } finally {
     State.calibrationScreenStarting = false;
   }
@@ -2723,13 +2862,19 @@ function isCalibrationValid(mode = State.experimentMode) {
   return ['left', 'top', 'width', 'height'].every(key => current[key] === calibrated?.[key]);
 }
 
+function updateHeadStillPerimeter() {
+  $('head-still-perimeter').classList.toggle('hidden', !State.headStillMode);
+}
+
 function refreshCalibrationStatus() {
+  updateHeadStillPerimeter();
   const ready = isCalibrationValid();
   const needsCalibration = !ready && State.calibratedMode;
-  const error = State.calibrationSession?.calibrationQuality?.meanErrorPx;
+  const quality = State.calibrationSession?.calibrationQuality;
+  const error = Math.hypot(quality?.cvErrorX, quality?.cvErrorY);
   EL.calibStatusIndicator.className = `status-indicator ${ready ? 'status-success' : 'status-pending'}`;
   EL.calibStatusLabel.textContent = ready
-    ? (Number.isFinite(error) ? `已校准 · 训练时误差 ${Math.round(error)}px` : `${State.calibrationSession.label} 校准完成`)
+    ? (Number.isFinite(error) ? `已校准 · 交叉验证误差 ${Math.round(error)}px` : `${State.calibrationSession.label} 校准完成`)
     : needsCalibration ? '请为当前模式重新校准' : '未校准';
   EL.startCalibBtn.textContent = ready || needsCalibration ? '重新校准' : '选择摄像头并校准';
   if (ready && getSelectedImage()) {
@@ -2808,7 +2953,7 @@ function startCameraRecording(stream) {
               timeout = setTimeout(() => {
                 console.warn('Camera recording did not finish in time');
                 resolve(null);
-              }, 1000);
+              }, 5000);
             })]);
           } catch (error) {
             console.warn('Could not stop camera recording', error);
@@ -2868,6 +3013,7 @@ function confirmSameModeRound(run, nextIndex) {
   const confirm = $('confirm-next-round-btn');
   const report = () => {
     modal.close();
+    State.headStillMode = null;
     showDataScreen(run);
     $('back-home-btn').focus();
   };
@@ -2881,7 +3027,7 @@ function confirmSameModeRound(run, nextIndex) {
     modal.close();
     selectExperimentRound(nextIndex);
     await startTracking();
-    if (!State.isTracking) showDataScreen(run);
+    if (!State.isTracking) report();
   };
   modal.onkeydown = event => {
     if (event.key !== ' ' && event.key !== 'Enter') return;
@@ -2894,7 +3040,7 @@ function confirmSameModeRound(run, nextIndex) {
 
 async function startTracking() {
   if (State.isTracking || trackingStopping || State.trackingImageLoading) return;
-  if (!State.webgazerReady) {
+  if (!State.irisTrackerReady) {
     alert('眼动追踪引擎尚未就绪，请等待初始化完成。');
     return;
   }
@@ -2909,7 +3055,7 @@ async function startTracking() {
   }
 
   if (State.experimentMode === 'screen') {
-    const originScreen = [EL.homeScreen, EL.reportScreen, EL.trackingScreen]
+    const originScreen = [EL.homeScreen, EL.calibScreen, EL.reportScreen, EL.trackingScreen]
       .find(screen => !screen.classList.contains('hidden'));
     State.trackingImageLoading = true;
     try {
@@ -2941,16 +3087,16 @@ async function startTracking() {
   };
   State.currentReportRun = null;
 
-  // WebGazer 在 begin() 后持续运行，这里只需恢复（如果暂停过）
-  try { webgazer.resume(); } catch (_) {}
+  irisTracker.resetFilters();
+  try { irisTracker.resume(); } catch (_) {}
 
   prepareTrackingPaperPlane(image.src);
   showScreen(EL.trackingScreen);
   if (State.experimentMode === 'screen') State.trackingPlane = getDisplayedTrackingPlane();
-  stopCameraRecording = startCameraRecording(document.getElementById('webgazerVideoFeed')?.srcObject);
+  stopCameraRecording = startCameraRecording(irisTracker.session?.stream);
 }
 
-async function stopTracking() {
+async function stopTracking({ interrupted = false } = {}) {
   if (!State.isTracking) return;
   State.isTracking = false;
   const duration = (Date.now() - State.trackingStartTime) / 1000;
@@ -2960,10 +3106,21 @@ async function stopTracking() {
   stopCameraRecording = null;
 
   // 同一校准会话下会连续观看多张图，因此这里只暂停采集，不清除校准。
-  try { webgazer.pause(); } catch (_) {}
+  try { irisTracker.pause(); } catch (_) {}
+  if (interrupted) {
+    // Make the partial run exportable without waiting for the recorder or IndexedDB.
+    const run = storeTrackingRun(duration, endedAt, null);
+    trackingStopping = false;
+    const video = recording ? await recording : null;
+    if (video && getAllTrackingRuns().some(record => record.run === run)) saveRunVideo(run.runUuid, video);
+    return;
+  }
+  const generation = cameraFlowGeneration;
   const video = recording ? await recording : null;
   const run = storeTrackingRun(duration, endedAt, video);
+  await pendingVideoWrites.get(run.runUuid);
   trackingStopping = false;
+  if (generation !== cameraFlowGeneration) return;
   refreshCalibrationStatus();
 
   const nextIndex = run.roundIndex + 1;
@@ -2972,6 +3129,7 @@ async function stopTracking() {
     confirmSameModeRound(run, nextIndex);
     return;
   }
+  State.headStillMode = null;
   showDataScreen(run);
 }
 
@@ -3023,6 +3181,12 @@ function storeTrackingRun(duration, endedAt, video) {
     saveRunVideo(run.runUuid, video);
   }
   session.runs.push(run);
+  if (run.roundIndex && run.mode === State.headStillMode) {
+    const completed = getCompletedRounds();
+    if (getActiveExperimentRounds().every((round, index) =>
+      round.mode !== run.mode || completed.has(index + 1))) State.headStillMode = null;
+  }
+  updateHeadStillPerimeter();
   void persistTrackingRecord(session, run);
   State.currentReportRun = run;
   State.gazeHistory = run.points;
@@ -4916,6 +5080,8 @@ async function exportRunPackage(record, recordsDirectory, index) {
   const runDirectory = await recordsDirectory.getDirectoryHandle(runFolderName, { create: true });
   const expected = new Set(['raw-data.csv', 'raw-data.json', 'heatmap.png', 'gaze-sequence.png', 'academic-heatmap.png', 'academic-gaze-sequence.png', 'heatmap-overlay.png', 'gaze-sequence-overlay.png']);
   const warnings = [];
+  let videoFile;
+  let videoSizeBytes;
 
   await writeDirectoryFile(runDirectory, 'raw-data.csv', buildCsv([record]), 'text/csv;charset=utf-8');
   await writeDirectoryFile(runDirectory, 'raw-data.json', JSON.stringify({ session: { ...session, runs: undefined }, run }, null, 2), 'application/json;charset=utf-8');
@@ -4926,9 +5092,13 @@ async function exportRunPackage(record, recordsDirectory, index) {
     expected.add(filename);
     try {
       await writeDirectoryFile(runDirectory, filename, recording);
+      videoFile = `records/${runFolderName}/${filename}`;
+      videoSizeBytes = recording.size;
     } catch (error) {
-      warnings.push(error.message);
+      warnings.push(`${filename}: ${error.message}`);
     }
+  } else if (run.videoMeta) {
+    warnings.push('The camera recording is not available in local storage.');
   }
 
   try {
@@ -4965,7 +5135,7 @@ async function exportRunPackage(record, recordsDirectory, index) {
     await writeDirectoryFile(runDirectory, 'export-warnings.txt', warnings.join('\n'), 'text/plain;charset=utf-8');
   }
   await removeDirectoryEntriesExcept(runDirectory, expected);
-  return runFolderName;
+  return { folder: runFolderName, videoFile, videoSizeBytes };
 }
 
 async function exportParticipantPackage(session, participantsDirectory, exportContext = createFolderExportContext()) {
@@ -4979,12 +5149,12 @@ async function exportParticipantPackage(session, participantsDirectory, exportCo
   const participantDirectory = participantFolder.handle;
   const recordsDirectory = await participantDirectory.getDirectoryHandle('records', { create: true });
   const records = session.runs.map((run, index) => ({ session, run, trialIndex: index + 1 }));
-  const expectedRuns = new Set();
+  const exportedRuns = [];
 
   for (let index = 0; index < records.length; index += 1) {
-    expectedRuns.add(await exportRunPackage(records[index], recordsDirectory, index));
+    exportedRuns.push(await exportRunPackage(records[index], recordsDirectory, index));
   }
-  await removeDirectoryEntriesExcept(recordsDirectory, expectedRuns);
+  await removeDirectoryEntriesExcept(recordsDirectory, new Set(exportedRuns.map(({ folder }) => folder)));
 
   const manifest = {
     schema: 'sign-visual-attention-participant-package',
@@ -4998,7 +5168,7 @@ async function exportParticipantPackage(session, participantsDirectory, exportCo
       image: record.run.image?.name || '',
       duration: record.run.duration,
       points: record.run.points?.length || 0,
-      folder: getRunFolderName(record.run, index),
+      ...exportedRuns[index],
     })),
   };
   await writeDirectoryFile(participantDirectory, 'manifest.json', JSON.stringify(manifest, null, 2), 'application/json;charset=utf-8');
@@ -5049,6 +5219,7 @@ async function exportCurrentParticipantFolder() {
     alert('没有可导出的当前参与者。');
     return;
   }
+  if (typeof window.showDirectoryPicker !== 'function') return exportArchive([session]);
   await runFolderExport(EL.exportParticipantFolderBtn, async ({ forcePicker = false } = {}) => {
     const root = await getExportRootDirectoryHandle({ forcePicker });
     const participants = await root.getDirectoryHandle('participants', { create: true });
@@ -5076,6 +5247,7 @@ async function exportAllArchiveFolder() {
     alert('暂无参与者存档可导出');
     return;
   }
+  if (typeof window.showDirectoryPicker !== 'function') return exportArchive();
   await runFolderExport(EL.exportArchiveBtn, async ({ forcePicker = false } = {}) => {
     const root = await getExportRootDirectoryHandle({ forcePicker });
     const participants = await root.getDirectoryHandle('participants', { create: true });
@@ -5868,28 +6040,32 @@ function exportSelectedCSV() {
   );
 }
 
-function exportArchive() {
-  if (!State.calibrationSessions.length) { alert('暂无参与者存档可导出'); return; }
+async function exportArchive(sessions = State.calibrationSessions) {
+  if (!sessions.length) { alert('暂无参与者存档可导出'); return; }
   const exportedAt = new Date();
-  const archive = {
-    schema: 'visual-analytics-eye-archive',
-    version: 1,
-    exportedAt: exportedAt.toISOString(),
-    calibrationSessionSeq: State.calibrationSessionSeq,
-    sessions: State.calibrationSessions,
-  };
+  const archive = createArchivePayload(sessions.map(session => ({ ...session, runs: [...session.runs] })));
 
   downloadBlob(
-    getArchiveFilename(exportedAt),
+    getArchiveFilename(exportedAt, sessions.length === 1 ? getParticipantFolderBaseName(sessions[0]) : undefined),
     JSON.stringify(archive, null, 2),
     'application/json;charset=utf-8;'
   );
-  State.archiveDirty = false;
-  State.archiveUnloadPrompted = false;
+  if (sessions === State.calibrationSessions) {
+    State.archiveDirty = false;
+    State.archiveUnloadPrompted = false;
+  }
+  for (const session of archive.sessions) {
+    const participant = getParticipantFolderBaseName(session);
+    for (const run of session.runs) {
+      const recording = await readRunVideo(run.runUuid);
+      if (recording) {
+        downloadBlob(`${participant}-${safeFileName(run.id)}-${cameraRecordingFilename(recording)}`, recording, recording.type);
+      }
+    }
+  }
 }
 
-function getArchiveFilename(date = new Date()) {
-  const participantName = getArchiveParticipantName();
+function getArchiveFilename(date = new Date(), participantName = getArchiveParticipantName()) {
   return `${safeFileName(participantName)}-${formatExportTimestamp(date)}-sign-visual-attention-${createTrackingUuid().slice(0, 8)}.json`;
 }
 
@@ -5975,6 +6151,12 @@ function uniquifyImportedSessionIds(sessions) {
   });
 }
 
+function normalizeBuiltinStimulus(src) {
+  const value = typeof src === 'string' ? src : '';
+  const match = value.match(/^(?:\.\.?\/|stimuli\/)?([AB][12]\.png)$/);
+  return match ? `stimuli/${match[1]}` : value;
+}
+
 function normalizeImportedSessions(archive) {
   const sessions = Array.isArray(archive?.sessions)
     ? archive.sessions
@@ -6021,7 +6203,7 @@ function normalizeImportedSessions(archive) {
             condition: conditionMeta.condition,
             conditionLabel: conditionMeta.label,
           },
-          imageSrc: run.imageSrc || '',
+          imageSrc: normalizeBuiltinStimulus(run.imageSrc),
           coordinateSystem: run.coordinateSystem || session.coordinateSystem || 'screen',
           a4Plane: normalizeA4Plane(run.a4Plane || session.a4Plane),
           paperSizeMm: normalizePaperSize(run.paperSizeMm || session.paperSizeMm),
@@ -6129,13 +6311,19 @@ function bindEvents() {
 
   // 重试按钮
   EL.retryInitBtn.addEventListener('click', () => {
-    hideModal(EL.errorModal);
+    returnHomeFromCameraFlow();
     beginCameraSelectScreen();
   });
+  EL.cancelLoadingBtn.addEventListener('click', returnHomeFromCameraFlow);
+  EL.errorBackHomeBtn.addEventListener('click', returnHomeFromCameraFlow);
+  EL.cancelCalibBtn.addEventListener('click', returnHomeFromCameraFlow);
 
   // 校准
   document.querySelectorAll('[data-experiment-mode]').forEach(button => {
     button.addEventListener('click', () => setExperimentMode(button.dataset.experimentMode));
+  });
+  document.querySelectorAll('[data-starting-sign]').forEach(button => {
+    button.addEventListener('click', () => selectImage(button.dataset.startingSign));
   });
   $('randomize-rounds-btn').addEventListener('click', randomizeExperimentRounds);
   EL.participantIdInput.addEventListener('input', () => {
@@ -6143,6 +6331,8 @@ function bindEvents() {
       State.calibrationSession = null;
       State.calibrationDone = false;
       State.calibratedMode = null;
+      State.headStillMode = null;
+      updateHeadStillPerimeter();
       selectExperimentRound(1);
     }
   });
@@ -6150,16 +6340,14 @@ function bindEvents() {
   EL.cameraDeviceSelect.addEventListener('change', handleCameraDeviceChange);
   EL.cameraRefreshBtn.addEventListener('click', refreshCameraDevices);
   EL.cameraSelectContinueBtn.addEventListener('click', handleCameraSelectContinue);
-  EL.cameraSelectBackBtn.addEventListener('click', () => {
-    stopCameraSelectPreview();
-    updateHomeDataSummary();
-    showScreen(EL.homeScreen);
-  });
-  EL.cameraAdjustContinueBtn.addEventListener('click', beginCalibrationScreen);
-  EL.cameraAdjustBackBtn.addEventListener('click', () => {
-    stopCameraAdjustmentPreview();
-    updateHomeDataSummary();
-    showScreen(EL.homeScreen);
+  EL.cameraSelectBackBtn.addEventListener('click', returnHomeFromCameraFlow);
+  EL.cameraAdjustContinueBtn.addEventListener('click', showHeadStillStartModal);
+  EL.cameraAdjustBackBtn.addEventListener('click', returnHomeFromCameraFlow);
+  $('confirm-head-still-btn').addEventListener('click', confirmHeadStillStart);
+  $('cancel-head-still-btn').addEventListener('click', returnHomeFromCameraFlow);
+  $('head-still-start-modal').addEventListener('cancel', event => {
+    event.preventDefault();
+    returnHomeFromCameraFlow();
   });
 
   // 开始追踪
@@ -6180,9 +6368,16 @@ function bindEvents() {
     }
   });
   document.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || !State.isTracking || State.experimentMode !== 'screen') return;
-    event.preventDefault();
-    stopTracking();
+    if (event.key !== 'Escape') return;
+    if ($('head-still-start-modal').open) return;
+    if (EL.loadingOverlay.classList.contains('active') || EL.errorModal.classList.contains('active')
+        || isCalibrationScreenActive() || isCameraSelectScreenActive() || isCameraAdjustScreenActive()) {
+      event.preventDefault();
+      returnHomeFromCameraFlow();
+    } else if (State.isTracking && State.experimentMode === 'screen') {
+      event.preventDefault();
+      stopTracking();
+    }
   });
 
   // 校准页键盘确认：Space / Enter / 0
@@ -6190,9 +6385,6 @@ function bindEvents() {
   document.addEventListener('keydown', handleCalibrationKeydown);
   // 校准页鼠标左键确认当前活动点，不读取鼠标位置。
   document.addEventListener('click', handleCalibrationMouseConfirm, true);
-  // 校准页彻底隔离鼠标移动，避免 WebGazer 默认 move 训练样本污染模型。
-  ['mousemove', 'pointermove', 'mouseover', 'mouseout', 'mouseenter', 'mouseleave']
-    .forEach(type => document.addEventListener(type, blockCalibrationMouseMove, true));
 
   // 报告标签
   EL.tabHeatmap.addEventListener('click', () => {
@@ -6265,8 +6457,17 @@ function bindEvents() {
   EL.academicBatchCancelBtn?.addEventListener('click', () => hideModal(EL.academicBatchModal));
   EL.academicBatchCancelSecondaryBtn?.addEventListener('click', () => hideModal(EL.academicBatchModal));
   EL.academicBatchStartBtn?.addEventListener('click', startSelectedAcademicBatchExport);
-  EL.singleAnalysisTab.addEventListener('click', () => setReportMode('single'));
-  EL.overallAnalysisTab.addEventListener('click', () => setReportMode('overall'));
+  const reportScrollBehavior = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+  EL.singleAnalysisTab.addEventListener('click', () => {
+    setReportMode('single');
+    EL.reportScreen.scrollIntoView({ behavior: reportScrollBehavior() });
+  });
+  EL.overallAnalysisTab.addEventListener('click', () => {
+    setReportMode('overall');
+    const section = $('overall-analysis-section');
+    section.focus({ preventScroll: true });
+    section.scrollIntoView({ behavior: reportScrollBehavior() });
+  });
   EL.deleteParticipantBtn?.addEventListener('click', deleteCurrentParticipant);
   EL.deleteRunBtn?.addEventListener('click', deleteCurrentRun);
   EL.analysisScopeSelect.addEventListener('change', updateAnalysisDashboard);
@@ -6305,15 +6506,20 @@ function bindEvents() {
   EL.exportDataBtn.addEventListener('click', exportCSV);
   EL.exportPdfBtn.addEventListener('click',  () => window.print());
 
-  // 窗口缩放时重绘报告
-  window.addEventListener('resize', () => {
-    if (!EL.homeScreen.classList.contains('hidden') && State.experimentMode === 'screen') refreshCalibrationStatus();
-    if (EL.reportScreen.classList.contains('hidden')) return;
-    renderExperimentControls();
-    if (!State.currentReportRun) return;
+  // Toolbar wrapping and manual controls can resize the canvas without a window resize.
+  const reportCanvasObserver = new ResizeObserver(([entry]) => {
+    if (!entry.contentRect.width || !entry.contentRect.height || !State.currentReportRun) return;
     stopGazePlayback(false);
     if (EL.tabHeatmap.classList.contains('active')) drawHeatmap();
     else drawGazePlot();
+  });
+  reportCanvasObserver.observe(EL.reportCanvas.parentElement);
+
+  window.addEventListener('resize', () => {
+    updateHeadStillPerimeter();
+    if (!EL.homeScreen.classList.contains('hidden') && State.experimentMode === 'screen') refreshCalibrationStatus();
+    if (EL.reportScreen.classList.contains('hidden')) return;
+    renderExperimentControls();
     drawManualOverlay();
   });
   window.addEventListener('beforeunload', handleBeforeUnload);
@@ -6327,6 +6533,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   hideModal(EL.errorModal);
   showScreen(EL.homeScreen);
   initializeBuiltinImages();
+  applyLanguage(State.language);
   updateHomeDataSummary();
   updateAnalysisDashboard();
   restoreExportDirectoryHandle();
@@ -6340,6 +6547,5 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   bindTrackingSync();
   bindEvents();
-  applyLanguage(State.language);
   renderTrackingSyncStatus();
 });

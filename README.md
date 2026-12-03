@@ -17,10 +17,11 @@ A static browser-based eye tracking experiment tool powered by WebGazer.js. The 
 
 ## Project Structure & Modules
 
-- **Eye Tracking Experiment App (`v4/`, sole active web app; root legacy v3 pending archive)**:
-  - `v4/index.html`, `v4/style.css`, `v4/app.js`, and `v4/iris-engine.js` contain the latest browser eye-tracking workflow (linear Group-LOO Ridge calibration, soft viewport clamp, 4-round counterbalanced stimulus sequence, head-still perimeter guidance, and local archive export).
+- **Eye Tracking Experiment App (Root — v4 sole active web entry point)**:
+  - `index.html`, `style.css`, `app.js`, and `iris-engine.js` contain the latest v4 browser eye-tracking workflow (linear Group-LOO Ridge calibration, soft viewport clamp, 4-round counterbalanced stimulus sequence, head-still perimeter guidance, and local archive export).
   - `webgazer.js` is the local WebGazer bundle; `mediapipe/face_mesh/` is required through `faceMeshSolutionPath`.
   - `stimuli/` stores the canonical botanical sign stimulus images (`A1.png`–`B2.png`) and `aoi_definitions.json`.
+  - The previous v3 tracker is archived under `legacy/tracker-v3/`.
 - **Recruitment & Survey Web App (`eye-study-recruitment/`)**:
   - Independent nested Git repository (Vite + Convex + React) for participant recruitment, booking, surveys, and researcher management; ignored by the root repository.
 - **Recruitment Posters & Graphic Materials (`materials/recruitment/`)**:

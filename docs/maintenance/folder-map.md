@@ -4,7 +4,7 @@ Use this map before reading or moving project files.
 
 | Path | Purpose | Edit policy |
 |---|---|---|
-| `v4/` | Active v4 browser eye-tracking app & `iris-engine.js` (target sole web entry point) | Edit via Tracker / Frontend workflow |
+| `index.html`, `app.js`, `style.css`, `iris-engine.js` | Active v4 browser eye-tracking app (sole web entry point; GitHub Pages root) | Edit via Tracker / Frontend workflow |
 | `stimuli/` | Canonical stimulus images (`A1.png`–`B2.png`) and `aoi_definitions.json` | Keep synchronized with tracker app |
 | `mediapipe/` & `webgazer.js` | Local WebGazer & MediaPipe FaceMesh runtime assets | Keep intact for offline/GitHub Pages publishing |
 | `eye-study-recruitment/` | Independent nested Git repo (Vite + Convex recruitment/survey portal) | Ignored by root Git; manage inside subrepo |
