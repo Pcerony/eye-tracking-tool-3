@@ -15,13 +15,18 @@ A static browser-based eye tracking experiment tool powered by WebGazer.js. The 
 - Transparent PNG layer export for heatmaps and gaze paths
 - Participant archive import and export
 
-## Project files
+## Project Structure & Modules
 
-- `index.html` defines the static UI.
-- `style.css` contains all styling.
-- `app.js` contains the app state, calibration flow, tracking flow, visualization, and import/export logic.
-- `webgazer.js` is the local WebGazer bundle.
-- `mediapipe/face_mesh/` is required by the bundled WebGazer tracker through `faceMeshSolutionPath`; keep this directory when publishing.
+- **Eye Tracking Experiment App (`v4/`, sole active web app; root legacy v3 pending archive)**:
+  - `v4/index.html`, `v4/style.css`, `v4/app.js`, and `v4/iris-engine.js` contain the latest browser eye-tracking workflow (linear Group-LOO Ridge calibration, soft viewport clamp, 4-round counterbalanced stimulus sequence, head-still perimeter guidance, and local archive export).
+  - `webgazer.js` is the local WebGazer bundle; `mediapipe/face_mesh/` is required through `faceMeshSolutionPath`.
+  - `stimuli/` stores the canonical botanical sign stimulus images (`A1.png`–`B2.png`) and `aoi_definitions.json`.
+- **Recruitment & Survey Web App (`eye-study-recruitment/`)**:
+  - Independent nested Git repository (Vite + Convex + React) for participant recruitment, booking, surveys, and researcher management; ignored by the root repository.
+- **Recruitment Posters & Graphic Materials (`materials/recruitment/`)**:
+  - Version-controlled duplex print PDF, bilingual recruitment/referral poster HTML sources, previews, QR code, and 2D transparent illustrations.
+- **Documentation (`docs/`)**:
+  - Indexed centrally in [`docs/INDEX.md`](docs/INDEX.md). Operational rules and folder ownership live in [`docs/maintenance/folder-map.md`](docs/maintenance/folder-map.md) and [`AGENTS.md`](AGENTS.md).
 
 ## Presentation Slide Deck
 

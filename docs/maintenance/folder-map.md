@@ -4,20 +4,29 @@ Use this map before reading or moving project files.
 
 | Path | Purpose | Edit policy |
 |---|---|---|
+| `v4/` | Active v4 browser eye-tracking app & `iris-engine.js` (target sole web entry point) | Edit via Tracker / Frontend workflow |
+| `stimuli/` | Canonical stimulus images (`A1.png`–`B2.png`) and `aoi_definitions.json` | Keep synchronized with tracker app |
+| `mediapipe/` & `webgazer.js` | Local WebGazer & MediaPipe FaceMesh runtime assets | Keep intact for offline/GitHub Pages publishing |
+| `eye-study-recruitment/` | Independent nested Git repo (Vite + Convex recruitment/survey portal) | Ignored by root Git; manage inside subrepo |
 | `src/` | Active slide, style, runtime, i18n, and optimized asset sources | Edit by L/M/H contract |
-| `tests/` | Current automated QA | Edit with the owned behavior |
+| `tests/` & `test/` | Automated QA and browser verification scripts | Edit with the owned behavior |
 | `scripts/` | Build, validation, migration, and optimization tools | Level M or H |
+| `materials/recruitment/` | Finalized recruitment & referral posters (PDF/HTML/previews) and 2D illustrations | Version-controlled graphic assets |
 | `materials/manuscripts/` | Supplied manuscript sources | Preserve checksums and update `sources.yml` |
 | `materials/research-notes/` | Research notes and their media | Internal; do not publish directly |
 | `materials/references/` | Supporting supplied documents | Internal reference only |
 | `materials/derived/` | Reproducible or recorded source extracts | Regenerate from its declared source |
 | `docs/maintenance/` | Current operating rules | Keep concise and authoritative |
+| `docs/specs/` | Technical specifications for the eye-tracking system | Update when core architecture changes |
+| `docs/notes/` | Experiment summaries and analysis update logs | Append-friendly research notes |
 | `docs/presentation/` | Speaker notes and presentation support | Not runtime source |
 | `docs/reviews/` | Historical design/content reviews | Read-only context |
+| `docs/archive/` | Superseded historical documentation backups | Read-only archive |
 | `docs/superpowers/` | Approved architecture history | Do not rewrite historical decisions |
-| `legacy/` | Rollback files, unsafe writers, inactive assets | Never execute or publish directly |
-| `dist/` | Generated release artifact | Never hand-edit |
-| `output/` | Ignored local QA output | Safe to regenerate |
+| `legacy/` | Rollback files, unsafe writers, inactive assets (including future v3 tracker archive) | Never execute or publish directly |
+| `dist/` | Generated slide deck release artifact | Never hand-edit |
+| `output/` | Ignored local QA & scratch output | Safe to regenerate |
+| `data/`, `ab2/`, `ab2-10s/`, `data523/`, `data63/` | Historical/raw experiment data (plus external `12data/SIGN Visual Attention Archive`) | Read-only for automated agents |
 
 ## Root Exceptions
 

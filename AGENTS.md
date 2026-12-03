@@ -168,3 +168,18 @@ Stop without editing unrelated files when:
 - an L change affects shared layout/runtime behavior;
 - three focused fix attempts fail;
 - the task requires deleting history, raw data, or a user-owned untracked file.
+
+## Multi-agent collaboration & ownership
+
+Parallel agents must respect directory ownership and coordinate via `docs/maintenance/task-packet.md`:
+
+| Role | Owned paths | Prohibited paths |
+|---|---|---|
+| **Tracker / Frontend Agent** | `index.html`, `style.css`, `app.js`, `tracker.js`, `mediapipe/` | `src/content/slides/`, `data/` |
+| **Slides / Presentation Agent** | `deck-manifest.json`, `src/`, `claims.yml`, `sources.yml` | `data/`, `ab2/`, `ab2-10s/` |
+| **Data / Analysis Agent** | `scripts/`, `data/consolidated/`, `academic_report.html`, `entropy_academic_report.html` | `data/raw/`, `src/runtime/` |
+| **Docs / QA Agent** | `docs/`, `README.md`, `AGENTS.md`, `docs/INDEX.md` | `dist/index.html`, `data/raw/` |
+
+- Never modify files outside your assigned role without an explicit handoff.
+- All new Markdown documents must be placed under the appropriate `docs/` subdirectory (`presentation/`, `notes/`, `specs/`, `maintenance/`, `reviews/`, `archive/`) and registered in `docs/INDEX.md`.
+- Raw experiment data (`data/raw/`, `data523/`, `data63/`, `ab2/`, `ab2-10s/`) is read-only for automated agents.

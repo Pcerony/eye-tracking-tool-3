@@ -18,4 +18,6 @@ data63/
 data/raw/
 中文幻灯片截图/
 *.psd*
+# Independent nested repository for recruitment, scheduling, and surveys
+eye-study-recruitment/
 
