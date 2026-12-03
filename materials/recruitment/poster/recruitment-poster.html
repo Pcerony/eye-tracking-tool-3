@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>植物解説サインの視線計測実験 参加者募集 | Botanical Sign Eye-Tracking Study</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #f7f7f1;
+    --ink: #17202f;
+    --forest: #536b28;
+    --olive: #83963a;
+    --gold: #d3ad3f;
+    --muted: #5d665c;
+  }
+  body {
+    background: #dcded2;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    padding: 24px;
+    font-family: "Hiragino Mincho ProN", "ヒラギノ明朝 ProN", "BIZ UDMincho", serif;
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: "palt" 1;
+  }
+
+  /* Poster canvas with full-perimeter intertwining botanical vine border */
+  .poster {
+    position: relative;
+    width: 720px;
+    height: 960px; /* 3:4 */
+    background: var(--bg);
+    padding: 56px 58px 80px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(23, 32, 47, 0.12);
+  }
+  .vine-frame {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 2;
+  }
+  .poster-top, .art-stage, .poster-foot {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Top poster header */
+  .poster-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 24px;
+  }
+  .top-left {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding-top: 4px;
+  }
+  .en-title {
+    font-family: "Hiragino Mincho ProN", Georgia, serif;
+    font-size: 17px;
+    font-weight: 300;
+    line-height: 1.5;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+  .en-title strong {
+    display: block;
+    font-size: 22px;
+    font-weight: 600;
+    color: var(--ink);
+    letter-spacing: 0.02em;
+    margin-bottom: 3px;
+  }
+  .time-block {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .time-num {
+    font-family: "Hiragino Mincho ProN", Georgia, serif;
+    font-size: 56px;
+    font-weight: 300;
+    line-height: 1;
+    color: var(--ink);
+  }
+  .time-num small {
+    font-size: 22px;
+    font-weight: 300;
+    color: var(--forest);
+    margin-left: 3px;
+  }
+  .time-sub {
+    font-size: 16px;
+    font-weight: 300;
+    letter-spacing: 0.08em;
+    color: var(--ink);
+  }
+  .time-sub-en {
+    font-family: "Hiragino Sans", "Inter", sans-serif;
+    font-size: 14px;
+    font-weight: 300;
+    letter-spacing: 0.03em;
+    color: var(--muted);
+  }
+
+  /* Vertical Japanese Mincho title (縦書き) */
+  .v-title {
+    writing-mode: vertical-rl;
+    text-orientation: upright;
+    font-family: "Hiragino Mincho ProN", "ヒラギノ明朝 ProN", serif;
+    font-weight: 300;
+    line-height: 1.4;
+    letter-spacing: 0.13em;
+    color: var(--ink);
+    margin-right: -2px;
+  }
+  .v-title .v-line-1 {
+    display: block;
+    font-size: 32px;
+  }
+  .v-title .v-line-2 {
+    display: block;
+    font-size: 40px;
+    margin-top: 10px;
+  }
+  .v-title .v-line-3 {
+    display: block;
+    font-size: 36px;
+    color: var(--forest);
+    margin-top: 22px;
+  }
+
+  /* Larger centerpiece illustration */
+  .art-stage {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: -28px -22px -18px;
+  }
+  .art-stage img {
+    width: 100%;
+    max-width: 620px;
+    height: auto;
+    display: block;
+  }
+
+  /* Bottom: practical info + snack perk + email on left, LARGE inviting QR on right */
+  .poster-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 24px;
+  }
+  .info-block {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding-left: 8px;
+  }
+  .perk-line {
+    display: inline-block;
+    align-self: flex-start;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    color: var(--forest);
+    background: rgba(230, 202, 85, 0.24);
+    padding: 5px 12px;
+    border-left: 3px solid var(--gold);
+  }
+  .perk-line small {
+    font-family: "Hiragino Sans", "Inter", sans-serif;
+    font-weight: 400;
+    font-size: 13px;
+    color: var(--ink);
+    margin-left: 6px;
+  }
+  .details-list {
+    display: grid;
+    gap: 5px;
+    font-size: 15px;
+    line-height: 1.45;
+  }
+  .detail-row {
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+  }
+  .detail-label {
+    width: 80px;
+    flex-shrink: 0;
+    font-size: 14px;
+    letter-spacing: 0.06em;
+    color: var(--forest);
+    font-weight: 600;
+  }
+  .detail-val {
+    color: var(--ink);
+    font-family: "Hiragino Sans", "Inter", sans-serif;
+    font-size: 15px;
+    font-weight: 400;
+  }
+  .detail-val span {
+    color: var(--muted);
+    font-size: 13px;
+    margin-left: 4px;
+  }
+  .email-line {
+    margin-top: 3px;
+    font-family: "Inter", "Hiragino Sans", sans-serif;
+    font-size: 14.5px;
+    font-weight: 500;
+    color: var(--ink);
+    letter-spacing: 0.02em;
+  }
+
+  /* Large scannable QR code with inviting CTA */
+  .qr-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+    flex-shrink: 0;
+  }
+  .qr-img {
+    width: 162px;
+    height: 162px;
+    display: block;
+    mix-blend-mode: multiply;
+  }
+  .qr-caption {
+    text-align: center;
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--forest);
+    line-height: 1.35;
+  }
+  .qr-caption small {
+    display: block;
+    font-family: "Hiragino Sans", "Inter", sans-serif;
+    font-size: 10.5px;
+    font-weight: 400;
+    color: var(--muted);
+    letter-spacing: 0.04em;
+  }
+
+  @media print {
+    body { background: none; padding: 0; }
+    .poster { box-shadow: none; }
+  }
+</style>
+</head>
+<body>
+  <article class="poster">
+    <!-- Pure intertwining line border (no literal leaves) -->
+    <svg class="vine-frame" viewBox="0 0 720 960" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M 28 24 C 180 18, 360 30, 540 20 C 620 16, 680 22, 694 28 C 700 220, 690 480, 698 720 C 702 820, 696 900, 692 934 C 520 940, 320 928, 140 936 C 72 939, 36 934, 26 930 C 20 740, 30 480, 22 240 C 18 140, 24 60, 28 24 Z" stroke="#536b28" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 34 30 C 200 36, 380 18, 560 28 C 630 32, 676 28, 688 34 C 682 240, 700 500, 690 740 C 686 840, 690 896, 686 928 C 500 922, 300 940, 120 930 C 64 927, 38 928, 32 924 C 38 720, 20 460, 30 220 C 34 120, 30 56, 34 30 Z" stroke="#83963a" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    </svg>
+
+    <header class="poster-top">
+      <div class="top-left">
+        <div class="en-title">
+          <strong>Botanical Sign<br>Eye-Tracking Study</strong>
+          Participants Wanted
+        </div>
+        <div class="time-block">
+          <div class="time-num">10<small>分</small></div>
+          <div class="time-sub">装着なし・見るだけ</div>
+          <div class="time-sub-en">10 min · No headset</div>
+        </div>
+      </div>
+      <h1 class="v-title">
+        <span class="v-line-1">植物解説サインの</span>
+        <span class="v-line-2">視線計測実験</span>
+        <span class="v-line-3">参加者募集</span>
+      </h1>
+    </header>
+
+    <figure class="art-stage" aria-hidden="true">
+      <img src="../assets/illustration-2d-transparent.png" alt="植物解説サインの視線計測実験イラスト">
+    </figure>
+
+    <footer class="poster-foot">
+      <div class="info-block">
+        <div class="perk-line">お菓子プレゼント<small>Free snacks for participants!</small></div>
+        <div class="details-list">
+          <div class="detail-row">
+            <span class="detail-label">場所</span>
+            <span class="detail-val">7号館 2F Media Studio <span>(Bldg. 7, 2F)</span></span>
+          </div>
+          <div class="detail-row">
+            <span class="detail-label">実施期間</span>
+            <span class="detail-val">12月〜1月 <span>(Dec – Jan)</span></span>
+          </div>
+          <div class="detail-row">
+            <span class="detail-label">実施時間</span>
+            <span class="detail-val">10:00〜18:00 <span>(Flexible slots)</span></span>
+          </div>
+        </div>
+        <div class="email-line">Contact: xps9630@gmail.com</div>
+      </div>
+
+      <div class="qr-wrap">
+        <img class="qr-img" src="../assets/qr-code.png" alt="予約用QRコード">
+        <div class="qr-caption">参加者募集中！<small>Sign up for the study!</small></div>
+      </div>
+    </footer>
+  </article>
+</body>
+</html>
