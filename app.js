@@ -82,6 +82,19 @@ const I18N_TEXT = {
     '删除当前参与者': 'Delete Current Participant',
     '删除当前记录': 'Delete Current Record',
     '删除': 'Delete',
+    '改名': 'Rename',
+    '重命名当前参与者': 'Rename Current Participant',
+    '批量': 'Batch',
+    '批量管理参与者': 'Batch Manage Participants',
+    '完成': 'Done',
+    '全选': 'Select All',
+    '取消全选': 'Deselect All',
+    '保存选中': 'Save Selected',
+    '批量删除': 'Delete Selected',
+    '一键保存存档': 'Save Archive',
+    '同步文件夹': 'Sync Folder',
+    '导入文件夹': 'Import Folder',
+    '导出当前参与者': 'Export Participant',
     '确认删除当前参与者及其全部记录？此操作无法撤销。': 'Delete the current participant and all of their records? This cannot be undone.',
     '确认删除当前记录？此操作无法撤销。': 'Delete the current record? This cannot be undone.',
     '当前浏览器不支持文件夹增量导出，请使用最新版 Chrome 或 Edge。': 'This browser does not support incremental folder export. Use the latest Chrome or Edge.',
@@ -391,6 +404,19 @@ const I18N_TEXT = {
     '删除当前参与者': '現在の参加者を削除',
     '删除当前记录': '現在の記録を削除',
     '删除': '削除',
+    '改名': '名前変更',
+    '重命名当前参与者': '現在の参加者名を変更',
+    '批量': '一括',
+    '批量管理参与者': '参加者を一括管理',
+    '完成': '完了',
+    '全选': '全選択',
+    '取消全选': '選択解除',
+    '保存选中': '選択を保存',
+    '批量删除': '一括削除',
+    '一键保存存档': 'アーカイブ保存',
+    '同步文件夹': 'フォルダ同期',
+    '导入文件夹': 'フォルダ読込',
+    '导出当前参与者': '参加者を出力',
     '确认删除当前参与者及其全部记录？此操作无法撤销。': '現在の参加者とすべての記録を削除しますか？この操作は元に戻せません。',
     '确认删除当前记录？此操作无法撤销。': '現在の記録を削除しますか？この操作は元に戻せません。',
     '当前浏览器不支持文件夹增量导出，请使用最新版 Chrome 或 Edge。': 'このブラウザはフォルダの増分書き出しに対応していません。最新版の Chrome または Edge を使用してください。',
@@ -884,6 +910,8 @@ const State = {
   exportParentDirectoryHandle: null,
   exportRootDirectoryHandle: null,
   folderExportInProgress: false,
+  batchMode: false,
+  batchSelectedSessionIds: new Set(),
 };
 
 // ─── DOM ────────────────────────────────────────────────────────
@@ -970,7 +998,15 @@ const EL = {
   reportCanvas:  $('report-canvas'),
   participantCount: $('participant-count'),
   participantList:  $('participant-list'),
+  renameParticipantBtn: $('rename-participant-btn'),
+  batchModeBtn:     $('batch-mode-btn'),
   deleteParticipantBtn: $('delete-participant-btn'),
+  participantBatchBar: $('participant-batch-bar'),
+  batchSelectAllBtn: $('batch-select-all-btn'),
+  batchExportBtn:   $('batch-export-btn'),
+  batchDeleteBtn:   $('batch-delete-btn'),
+  quickSaveArchiveBtn: $('quick-save-archive-btn'),
+  archiveAutosaveStatus: $('archive-autosave-status'),
   runCount:         $('run-count'),
   runList:          $('run-list'),
   deleteRunBtn:     $('delete-run-btn'),
@@ -1725,6 +1761,99 @@ async function deleteCurrentParticipant() {
   }
   const nextSession = State.calibrationSessions[Math.min(sessionIndex, State.calibrationSessions.length - 1)] || null;
   if (State.selectedSessionId === removed.id) applyCurrentDataSelection(nextSession);
+  State.batchSelectedSessionIds.delete(removed.id);
+  refreshDataWorkbenchAfterMutation();
+}
+
+async function renameCurrentParticipant() {
+  const session = State.calibrationSessions.find(item => item.id === State.selectedSessionId);
+  if (!session) return;
+  const raw = window.prompt(localizeText('输入新的参与者名称'), session.label || session.id);
+  if (raw === null) return;
+  const nextLabel = raw.trim().slice(0, 64);
+  if (!nextLabel || nextLabel === session.label) return;
+
+  const baseId = safeFileName(nextLabel) || nextLabel;
+  const usedIds = new Set(State.calibrationSessions.filter(item => item !== session).map(item => item.id));
+  let nextId = baseId;
+  let suffix = 2;
+  while (usedIds.has(nextId)) {
+    nextId = `${baseId}-${suffix++}`;
+  }
+  const oldId = session.id;
+  session.label = nextLabel;
+  session.id = nextId;
+  if (State.selectedSessionId === oldId) State.selectedSessionId = nextId;
+  if (State.batchSelectedSessionIds.has(oldId)) {
+    State.batchSelectedSessionIds.delete(oldId);
+    State.batchSelectedSessionIds.add(nextId);
+  }
+  try {
+    await trackingTransaction('readwrite', (sessionsStore) => {
+      const { runs: ignored, ...storedSession } = session;
+      sessionsStore.put(storedSession);
+    });
+  } catch (error) {
+    reportTrackingStorageError(error);
+  }
+  refreshDataWorkbenchAfterMutation();
+}
+
+function toggleBatchMode() {
+  State.batchMode = !State.batchMode;
+  if (!State.batchMode) State.batchSelectedSessionIds.clear();
+  renderDataWorkbench();
+}
+
+function toggleBatchSelectAll() {
+  const allIds = State.calibrationSessions.map(item => item.id);
+  const allSelected = allIds.length > 0 && allIds.every(id => State.batchSelectedSessionIds.has(id));
+  State.batchSelectedSessionIds.clear();
+  if (!allSelected) allIds.forEach(id => State.batchSelectedSessionIds.add(id));
+  renderDataWorkbench();
+}
+
+function exportSelectedBatch() {
+  const selected = State.calibrationSessions.filter(item => State.batchSelectedSessionIds.has(item.id));
+  if (!selected.length) return;
+  void saveArchiveJson(selected, { prefix: 'eye-archive-selected', silentSync: false });
+}
+
+async function deleteSelectedBatch() {
+  const targets = State.calibrationSessions.filter(item => State.batchSelectedSessionIds.has(item.id));
+  if (!targets.length) return;
+  const preview = targets.slice(0, 6).map(item => item.label).join('、') + (targets.length > 6 ? '…' : '');
+  const promptMsg = State.language === 'en'
+    ? `Delete ${targets.length} selected participants (${preview}) and all their records? This cannot be undone.`
+    : (State.language === 'ja'
+      ? `選択した ${targets.length} 名（${preview}）と全記録を削除しますか？この操作は元に戻せません。`
+      : `确认批量删除选中的 ${targets.length} 名参与者（${preview}）及其全部记录？此操作无法撤销。`);
+  if (!confirmTrackingDeletion(promptMsg)) return;
+
+  for (const session of targets) {
+    try {
+      await removeTrackingRecords(session.sessionUuid);
+    } catch (error) {
+      reportTrackingStorageError(error);
+      return;
+    }
+  }
+  const targetIds = new Set(targets.map(item => item.id));
+  State.calibrationSessions = State.calibrationSessions.filter(item => !targetIds.has(item.id));
+  State.batchSelectedSessionIds.clear();
+  if (State.calibrationSession && targetIds.has(State.calibrationSession.id)) {
+    State.calibrationSession = null;
+    State.calibrationDone = false;
+    State.calibratedMode = null;
+    State.headStillMode = null;
+    refreshCalibrationStatus();
+  }
+  if (!State.calibrationSessions.length) {
+    State.batchMode = false;
+    applyCurrentDataSelection(null);
+  } else if (targetIds.has(State.selectedSessionId)) {
+    applyCurrentDataSelection(State.calibrationSessions[0]);
+  }
   refreshDataWorkbenchAfterMutation();
 }
 
@@ -1801,6 +1930,15 @@ function renderDataWorkbench() {
   EL.runList.innerHTML = '';
 
   if (!State.calibrationSessions.length) {
+    State.batchMode = false;
+    State.batchSelectedSessionIds.clear();
+    if (EL.renameParticipantBtn) EL.renameParticipantBtn.disabled = true;
+    if (EL.batchModeBtn) {
+      EL.batchModeBtn.disabled = true;
+      EL.batchModeBtn.classList.remove('active');
+      EL.batchModeBtn.textContent = localizeText('批量');
+    }
+    if (EL.participantBatchBar) EL.participantBatchBar.classList.add('hidden');
     if (EL.deleteParticipantBtn) EL.deleteParticipantBtn.disabled = true;
     if (EL.deleteRunBtn) EL.deleteRunBtn.disabled = true;
     EL.participantList.innerHTML = '<p class="data-empty">还没有参与者数据。可先完成追踪，或导入参与者存档。</p>';
@@ -1812,20 +1950,68 @@ function renderDataWorkbench() {
     return;
   }
 
+  const validSessionIds = new Set(State.calibrationSessions.map(item => item.id));
+  for (const id of [...State.batchSelectedSessionIds]) {
+    if (!validSessionIds.has(id)) State.batchSelectedSessionIds.delete(id);
+  }
+
+  if (EL.batchModeBtn) {
+    EL.batchModeBtn.disabled = false;
+    EL.batchModeBtn.classList.toggle('active', State.batchMode);
+    EL.batchModeBtn.textContent = localizeText(State.batchMode ? '完成' : '批量');
+  }
+  if (EL.participantBatchBar) {
+    EL.participantBatchBar.classList.toggle('hidden', !State.batchMode);
+  }
+  const selectedBatchCount = State.batchSelectedSessionIds.size;
+  if (EL.batchSelectAllBtn) {
+    const allSelected = selectedBatchCount === State.calibrationSessions.length;
+    EL.batchSelectAllBtn.textContent = localizeText(allSelected ? '取消全选' : '全选');
+  }
+  if (EL.batchExportBtn) EL.batchExportBtn.disabled = selectedBatchCount === 0;
+  if (EL.batchDeleteBtn) {
+    EL.batchDeleteBtn.disabled = selectedBatchCount === 0;
+    EL.batchDeleteBtn.textContent = selectedBatchCount > 0
+      ? `${localizeText('批量删除')} (${selectedBatchCount})`
+      : localizeText('批量删除');
+  }
+
   State.calibrationSessions.forEach(session => {
     const item = document.createElement('button');
     item.type = 'button';
-    item.className = `data-item${session.id === State.selectedSessionId ? ' active' : ''}`;
-    item.innerHTML = `
-      <span class="data-item-title">${escapeHtml(session.label)}</span>
-      <span class="data-item-meta">${session.runs.length} 次追踪 · ${formatDateTime(session.calibratedAt)}</span>
-    `;
-    item.addEventListener('click', () => selectSession(session.id));
+    const isChecked = State.batchSelectedSessionIds.has(session.id);
+    item.className = `data-item${session.id === State.selectedSessionId ? ' active' : ''}${State.batchMode ? ' batch-row' : ''}`;
+    if (State.batchMode) {
+      item.innerHTML = `
+        <input class="data-item-check" type="checkbox" ${isChecked ? 'checked' : ''} aria-label="${escapeHtml(session.label)}" />
+        <span class="data-item-body">
+          <span class="data-item-title">${escapeHtml(session.label)}</span>
+          <span class="data-item-meta">${session.runs.length} 次追踪 · ${formatDateTime(session.calibratedAt)}</span>
+        </span>
+      `;
+      item.addEventListener('click', (event) => {
+        if (event.target.tagName !== 'INPUT') {
+          if (State.batchSelectedSessionIds.has(session.id)) State.batchSelectedSessionIds.delete(session.id);
+          else State.batchSelectedSessionIds.add(session.id);
+        } else {
+          if (event.target.checked) State.batchSelectedSessionIds.add(session.id);
+          else State.batchSelectedSessionIds.delete(session.id);
+        }
+        renderDataWorkbench();
+      });
+    } else {
+      item.innerHTML = `
+        <span class="data-item-title">${escapeHtml(session.label)}</span>
+        <span class="data-item-meta">${session.runs.length} 次追踪 · ${formatDateTime(session.calibratedAt)}</span>
+      `;
+      item.addEventListener('click', () => selectSession(session.id));
+    }
     EL.participantList.appendChild(item);
   });
 
   const session = State.calibrationSessions.find(item => item.id === State.selectedSessionId) || State.calibrationSessions[0];
   State.selectedSessionId = session.id;
+  if (EL.renameParticipantBtn) EL.renameParticipantBtn.disabled = false;
   if (EL.deleteParticipantBtn) EL.deleteParticipantBtn.disabled = false;
   EL.runCount.textContent = session.runs.length;
 
@@ -3122,6 +3308,7 @@ async function stopTracking({ interrupted = false } = {}) {
   trackingStopping = false;
   if (generation !== cameraFlowGeneration) return;
   refreshCalibrationStatus();
+  void autoSaveArchiveLocally(State.calibrationSession, run);
 
   const nextIndex = run.roundIndex + 1;
   const next = run.roundIndex && getActiveExperimentRounds()[nextIndex - 1];
@@ -6040,6 +6227,98 @@ function exportSelectedCSV() {
   );
 }
 
+async function getSilentExportRootDirectoryHandle() {
+  if (!window.showDirectoryPicker) return null;
+  if (State.exportParentDirectoryHandle && await hasDirectoryWritePermission(State.exportParentDirectoryHandle, false)) {
+    try {
+      State.exportRootDirectoryHandle = await resolveExportRootFromParent(State.exportParentDirectoryHandle);
+      return State.exportRootDirectoryHandle;
+    } catch (_) {
+      return null;
+    }
+  }
+  if (State.exportRootDirectoryHandle && await hasDirectoryWritePermission(State.exportRootDirectoryHandle, false)) {
+    return State.exportRootDirectoryHandle;
+  }
+  return null;
+}
+
+function setArchiveAutosaveStatus(kind, date = new Date()) {
+  if (!EL.archiveAutosaveStatus) return;
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  const labels = {
+    auto: { 'zh-CN': `已自动保存 ${hh}:${mm}`, en: `Auto-saved ${hh}:${mm}`, ja: `自動保存済み ${hh}:${mm}` },
+    saved: { 'zh-CN': `已保存 ${hh}:${mm}`, en: `Saved ${hh}:${mm}`, ja: `保存済み ${hh}:${mm}` },
+  };
+  EL.archiveAutosaveStatus.textContent = (labels[kind] || labels.saved)[State.language] || labels.saved.en;
+  EL.archiveAutosaveStatus.classList.remove('hidden');
+}
+
+async function saveArchiveJson(sessions = State.calibrationSessions, { prefix = 'eye-archive', silentSync = true, isAuto = false } = {}) {
+  if (!sessions.length) {
+    if (!isAuto) alert(localizeText('暂无参与者存档可导出'));
+    return;
+  }
+  const exportedAt = new Date();
+  const archive = createArchivePayload(sessions.map(session => ({ ...session, runs: [...session.runs] })));
+  const jsonText = JSON.stringify(archive, null, 2);
+
+  let syncedToFolder = false;
+  if (silentSync) {
+    const root = await getSilentExportRootDirectoryHandle();
+    if (root) {
+      try {
+        await writeDirectoryFile(root, 'latest-eye-archive.json', jsonText, 'application/json;charset=utf-8');
+        syncedToFolder = true;
+      } catch (_) {}
+    }
+  }
+
+  if (!isAuto || !syncedToFolder) {
+    const filename = `${prefix}-${formatExportTimestamp(exportedAt)}-${sessions.length}p.json`;
+    downloadBlob(filename, jsonText, 'application/json;charset=utf-8;');
+  }
+
+  if (sessions === State.calibrationSessions) {
+    State.archiveDirty = false;
+    State.archiveUnloadPrompted = false;
+  }
+  setArchiveAutosaveStatus(isAuto ? 'auto' : 'saved', exportedAt);
+}
+
+async function autoSaveArchiveLocally(session, run) {
+  if (!State.calibrationSessions.length) return;
+  try {
+    const root = await getSilentExportRootDirectoryHandle();
+    if (root && session) {
+      const participants = await root.getDirectoryHandle('participants', { create: true });
+      const exportContext = createFolderExportContext();
+      const originalCorrectionMode = State.reportCorrectionMode;
+      State.reportCorrectionMode = 'raw';
+      try {
+        const folder = await exportParticipantPackage(session, participants, exportContext);
+        await writeDirectoryFile(root, 'last-participant-export.json', JSON.stringify({
+          participantId: session.id,
+          participantLabel: session.label,
+          exportedAt: exportContext.exportedAt.toISOString(),
+          folder,
+        }, null, 2), 'application/json;charset=utf-8');
+        await writeDirectoryFile(root, 'latest-eye-archive.json', JSON.stringify(createArchivePayload(), null, 2), 'application/json;charset=utf-8');
+      } finally {
+        State.reportCorrectionMode = originalCorrectionMode;
+      }
+      State.archiveDirty = false;
+      State.archiveUnloadPrompted = false;
+      setArchiveAutosaveStatus('auto', new Date());
+      return;
+    }
+    await saveArchiveJson(State.calibrationSessions, { prefix: 'eye-archive-auto', silentSync: false, isAuto: true });
+  } catch (error) {
+    console.warn('Auto-save archive failed:', error);
+  }
+}
+
 async function exportArchive(sessions = State.calibrationSessions) {
   if (!sessions.length) { alert('暂无参与者存档可导出'); return; }
   const exportedAt = new Date();
@@ -6468,6 +6747,11 @@ function bindEvents() {
     section.focus({ preventScroll: true });
     section.scrollIntoView({ behavior: reportScrollBehavior() });
   });
+  EL.renameParticipantBtn?.addEventListener('click', renameCurrentParticipant);
+  EL.batchModeBtn?.addEventListener('click', toggleBatchMode);
+  EL.batchSelectAllBtn?.addEventListener('click', toggleBatchSelectAll);
+  EL.batchExportBtn?.addEventListener('click', exportSelectedBatch);
+  EL.batchDeleteBtn?.addEventListener('click', deleteSelectedBatch);
   EL.deleteParticipantBtn?.addEventListener('click', deleteCurrentParticipant);
   EL.deleteRunBtn?.addEventListener('click', deleteCurrentRun);
   EL.analysisScopeSelect.addEventListener('change', updateAnalysisDashboard);
@@ -6496,6 +6780,7 @@ function bindEvents() {
   });
 
   // 导出
+  EL.quickSaveArchiveBtn?.addEventListener('click', () => saveArchiveJson(State.calibrationSessions));
   EL.importArchiveBtn.addEventListener('click', () => EL.importArchiveInput.click());
   EL.importArchiveFolderBtn.addEventListener('click', () => EL.importArchiveFolderInput.click());
   EL.importArchiveInput.addEventListener('change', e => importArchiveFiles(e.target.files, e.target));

@@ -232,10 +232,11 @@
       </h1>
     </div>
     <div class="report-header-actions report-primary-actions">
+      <span id="archive-autosave-status" class="archive-autosave-status hidden" aria-live="polite"></span>
       <button class="btn btn-primary hidden" id="next-round-btn" type="button">进入下一轮</button>
       <button class="btn btn-ghost" id="download-run-video-btn" type="button" disabled>下载本轮视频</button>
-      <button class="btn btn-archive" id="export-archive-btn">
-        更新全部存档文件夹
+      <button class="btn btn-archive" id="quick-save-archive-btn" type="button">
+        一键保存存档
       </button>
       <button class="btn btn-primary" id="back-home-btn">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
@@ -259,8 +260,15 @@
         <span>参与者</span>
         <div class="data-panel-head-actions">
           <strong id="participant-count">0</strong>
+          <button class="data-action-btn" id="rename-participant-btn" type="button" title="重命名当前参与者" disabled>改名</button>
+          <button class="data-action-btn" id="batch-mode-btn" type="button" title="批量管理参与者" disabled>批量</button>
           <button class="data-delete-btn" id="delete-participant-btn" type="button" title="删除当前参与者" disabled>删除</button>
         </div>
+      </div>
+      <div id="participant-batch-bar" class="participant-batch-bar hidden" role="toolbar" aria-label="批量管理操作">
+        <button class="data-action-btn" id="batch-select-all-btn" type="button">全选</button>
+        <button class="data-action-btn" id="batch-export-btn" type="button" disabled>保存选中</button>
+        <button class="data-delete-btn" id="batch-delete-btn" type="button" disabled>批量删除</button>
       </div>
       <div id="participant-list" class="participant-list"></div>
     </div>
@@ -542,11 +550,14 @@
   <div class="report-footer-actions">
     <input type="file" id="import-archive-input" accept="application/json,.json" class="hidden" multiple />
     <input type="file" id="import-archive-folder-input" accept="application/json,.json" class="hidden" webkitdirectory directory multiple />
-    <button class="btn btn-ghost" id="import-archive-btn">
-      导入存档文件
+    <button class="btn btn-ghost" id="import-archive-btn" type="button">
+      导入存档
     </button>
-    <button class="btn btn-ghost" id="import-archive-folder-btn">
-      导入 data523 文件夹
+    <button class="btn btn-ghost" id="import-archive-folder-btn" type="button">
+      导入文件夹
+    </button>
+    <button class="btn btn-ghost" id="export-archive-btn" type="button">
+      同步文件夹
     </button>
     <button class="btn btn-ghost hidden" id="export-selected-data-btn">
       导出单次数据
@@ -564,8 +575,8 @@
       </svg>
       导出 PDF
     </button>
-    <button class="btn btn-primary" id="export-participant-folder-btn">
-      导出当前参与者文件夹
+    <button class="btn btn-primary" id="export-participant-folder-btn" type="button">
+      导出当前参与者
     </button>
   </div>
 </div>

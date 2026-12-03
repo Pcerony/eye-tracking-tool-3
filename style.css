@@ -1978,6 +1978,79 @@ dialog[open],
   opacity: 0.38;
 }
 
+.data-action-btn {
+  min-height: 28px;
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  background: var(--surface-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  transition: background var(--transition), border-color var(--transition), opacity var(--transition);
+}
+
+.data-action-btn:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: #fff;
+}
+
+.data-action-btn.active {
+  border-color: var(--heat-blue);
+  color: var(--heat-blue);
+  background: var(--success-soft);
+}
+
+.data-action-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.38;
+}
+
+.participant-batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+.participant-batch-bar .data-delete-btn {
+  margin-left: auto;
+}
+
+.data-item.batch-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.data-item-check {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  accent-color: var(--heat-blue);
+  cursor: pointer;
+}
+
+.data-item-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.archive-autosave-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--green-dark);
+  white-space: nowrap;
+}
+
 .participant-list,
 .run-list {
   display: flex;
