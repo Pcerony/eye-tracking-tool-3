@@ -1976,7 +1976,45 @@ function renderDataWorkbench() {
       : localizeText('批量删除');
   }
 
-  State.calibrationSessions.forEach(session => {
+  const session = State.calibrationSessions.find(item => item.id === State.selectedSessionId) || State.calibrationSessions[0];
+  State.selectedSessionId = session.id;
+
+  const participants = State.calibrationSessions.map(session => {
+    let latest = -Infinity;
+    const consider = value => {
+      if (typeof value !== 'string' || !value.trim()) return;
+      const timestamp = Date.parse(value);
+      if (Number.isFinite(timestamp)) latest = Math.max(latest, timestamp);
+    };
+    consider(session.calibratedAt);
+    for (const run of session.runs) {
+      consider(run.endedAt);
+      consider(run.startedAt);
+    }
+    return { session, latest };
+  }).sort((a, b) => a.latest === b.latest ? 0 : b.latest - a.latest);
+
+  let previousDay;
+  participants.forEach(({ session, latest }) => {
+    const date = Number.isFinite(latest) ? new Date(latest) : null;
+    const day = date ? [
+      String(date.getFullYear()).padStart(4, '0'),
+      String(date.getMonth() + 1).padStart(2, '0'),
+      String(date.getDate()).padStart(2, '0'),
+    ].join('-') : '';
+    if (day !== previousDay) {
+      if (previousDay !== undefined) {
+        const spacer = document.createElement('div');
+        spacer.className = 'participant-day-spacer';
+        spacer.setAttribute('aria-hidden', 'true');
+        EL.participantList.appendChild(spacer);
+      }
+      const divider = document.createElement('div');
+      divider.className = 'participant-day-divider';
+      divider.textContent = day || localizeText('Undated');
+      EL.participantList.appendChild(divider);
+      previousDay = day;
+    }
     const item = document.createElement('button');
     item.type = 'button';
     const isChecked = State.batchSelectedSessionIds.has(session.id);
@@ -2009,8 +2047,6 @@ function renderDataWorkbench() {
     EL.participantList.appendChild(item);
   });
 
-  const session = State.calibrationSessions.find(item => item.id === State.selectedSessionId) || State.calibrationSessions[0];
-  State.selectedSessionId = session.id;
   if (EL.renameParticipantBtn) EL.renameParticipantBtn.disabled = false;
   if (EL.deleteParticipantBtn) EL.deleteParticipantBtn.disabled = false;
   EL.runCount.textContent = session.runs.length;
