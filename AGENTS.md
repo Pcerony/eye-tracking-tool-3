@@ -183,3 +183,4 @@ Parallel agents must respect directory ownership and coordinate via `docs/mainte
 - Never modify files outside your assigned role without an explicit handoff.
 - All new Markdown documents must be placed under the appropriate `docs/` subdirectory (`presentation/`, `notes/`, `specs/`, `maintenance/`, `reviews/`, `archive/`) and registered in `docs/INDEX.md`.
 - Raw experiment data (`data/raw/`, `data523/`, `data63/`, `ab2/`, `ab2-10s/`) is read-only for automated agents.
+- **Subsystem isolation & deployment risk control**: Before building or deploying any subsystem (especially the independent `eye-study-recruitment/` portal), read and obey `docs/maintenance/risk-control.md`. Never allow a change in one subsystem (e.g., survey copy) to alter another subsystem's backend target, auth config, or production environment URL.

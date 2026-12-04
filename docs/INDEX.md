@@ -13,6 +13,7 @@
 ## 2. 维护与协作规范（`docs/maintenance/`）
 
 - [folder-map.md](maintenance/folder-map.md) — 仓库目录结构与模块职责映射
+- [risk-control.md](maintenance/risk-control.md) — 多子系统风控管理、发布隔离红线与事故复盘台账
 - [folder-organization-plan.md](maintenance/folder-organization-plan.md) — 目录整理方案
 - [cross-page-components.md](maintenance/cross-page-components.md) — 跨页组件（morph/overlay）操作指南
 - [release-checklist.md](maintenance/release-checklist.md) — 发布前检查清单
