@@ -1081,10 +1081,10 @@ const BUILTIN_IMAGES = [
 ];
 function buildExperimentRounds(startMode, startImageId) {
   const orders = {
-    a1: ['a1', 'a2', 'b1', 'b2'],
-    a2: ['a2', 'a1', 'b2', 'b1'],
-    b1: ['b1', 'b2', 'a1', 'a2'],
-    b2: ['b2', 'b1', 'a2', 'a1'],
+    a1: ['a1', 'a2', 'b2', 'b1'],
+    a2: ['a2', 'a1', 'b1', 'b2'],
+    b1: ['b1', 'b2', 'a2', 'a1'],
+    b2: ['b2', 'b1', 'a1', 'a2'],
   };
   const oppositeMode = startMode === 'paper' ? 'screen' : 'paper';
   return orders[startImageId].map((imageId, index) => ({
