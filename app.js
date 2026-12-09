@@ -10,7 +10,15 @@
 const LANGUAGE_STORAGE_KEY = 'signVisualAttentionLanguage_v4';
 const SUPPORTED_LANGUAGES = new Set(['zh-CN', 'en', 'ja']);
 const I18N_TEXT = {
+  'zh-CN': {
+    '返回上一步': '返回上一步',
+    '下一步': '下一步',
+    '查看结果': '查看结果',
+  },
   en: {
+    '返回上一步': 'Back',
+    '下一步': 'Next',
+    '查看结果': 'View results',
     '纸质模式': 'Paper Mode',
     '屏幕模式': 'Screen Mode',
     '随机顺序': 'Randomize Order',
@@ -333,6 +341,9 @@ const I18N_TEXT = {
     '技术异常筛查不会将局部注意力本身视为无效。': 'Technical anomaly screening does not treat localized attention as invalid by itself.',
   },
   ja: {
+    '返回上一步': '前へ戻る',
+    '下一步': '次へ',
+    '查看结果': '結果を見る',
     '纸质模式': '紙モード',
     '屏幕模式': '画面モード',
     '随机顺序': '順序をランダム化',
@@ -657,6 +668,8 @@ const I18N_TEXT = {
 
 const I18N_PATTERNS = {
   en: [
+    [/^第 (\d+) 轮已完成，准备进入第 (\d+) 轮（(\w+)）$/, match => `Round ${match[1]} complete. Next: Round ${match[2]} (${match[3]}).`],
+    [/^前半部分（(纸质|屏幕)）已完成，准备进入后半部分（(纸质|屏幕)）校准$/, match => `First half (${localizeText(match[1])}) complete. Next: second-half calibration (${localizeText(match[2])}).`],
     [/^错误详情：(.+)$/, match => `Error details: ${match[1]}`],
     [/^摄像头 (\d+)$/, match => `Camera ${match[1]}`],
     [/^(.+) · (对照组|实验组|外部图片)$/, match => `${match[1]} · ${localizeText(match[2])}`],
@@ -695,6 +708,8 @@ const I18N_PATTERNS = {
     [/^选择内置图片 (\d+): (.+)，(.+)$/, match => `Select built-in image ${match[1]}: ${match[2]}, ${localizeText(match[3])}`],
   ],
   ja: [
+    [/^第 (\d+) 轮已完成，准备进入第 (\d+) 轮（(\w+)）$/, match => `第${match[1]}ラウンド完了。次は第${match[2]}ラウンド（${match[3]}）です。`],
+    [/^前半部分（(纸质|屏幕)）已完成，准备进入后半部分（(纸质|屏幕)）校准$/, match => `前半（${localizeText(match[1])}）が完了しました。次は後半（${localizeText(match[2])}）のキャリブレーションです。`],
     [/^错误详情：(.+)$/, match => `エラー詳細：${match[1]}`],
     [/^摄像头 (\d+)$/, match => `カメラ ${match[1]}`],
     [/^(.+) · (对照组|实验组|外部图片)$/, match => `${match[1]} · ${localizeText(match[2])}`],
@@ -748,7 +763,6 @@ function getInitialLanguage() {
 
 function translateSourceText(source, language = State?.language || 'zh-CN') {
   const text = String(source ?? '');
-  if (language === 'zh-CN') return text;
   const exact = I18N_TEXT[language]?.[text];
   if (exact) return exact;
   const patterns = I18N_PATTERNS[language] || [];
@@ -954,10 +968,6 @@ const EL = {
   cameraRefreshBtn: $('camera-refresh-btn'),
 
   // 摄像头调整
-  cameraAdjustVideo: $('camera-adjust-video'),
-  cameraAdjustStatus: $('camera-adjust-status'),
-  cameraAdjustContinueBtn: $('camera-adjust-continue-btn'),
-  cameraAdjustBackBtn: $('camera-adjust-back-btn'),
 
   // 校准
   calibPointsContainer: $('calibration-points-container'),
@@ -2161,11 +2171,13 @@ function getCalibrationA4Plane() {
 
 function getScreenA4Plane() {
   const margin = 12;
-  const width = Math.min(Math.max(1, window.innerWidth - margin * 2), Math.max(1, window.innerHeight - margin * 2) * A4_ASPECT);
+  const actionHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--flow-action-height'));
+  const availableHeight = window.innerHeight - actionHeight;
+  const width = Math.min(Math.max(1, window.innerWidth - margin * 2), Math.max(1, availableHeight - margin * 2) * A4_ASPECT);
   const height = width / A4_ASPECT;
   return {
     left: (window.innerWidth - width) / 2,
-    top: (window.innerHeight - height) / 2,
+    top: (availableHeight - height) / 2,
     width,
     height,
     paperWidthMm: A4_SIZE_MM.width,
@@ -2232,7 +2244,6 @@ function resetTrackingAvailability(text = '摄像头已关闭，请重新校准�
 
   EL.calibStatusIndicator.className = 'status-indicator status-pending';
   EL.calibStatusLabel.textContent = '未校准';
-  EL.startCalibBtn.textContent = '选择摄像头并校准';
   EL.startTrackBtn.disabled = true;
   EL.startTrackBtn.className = 'btn btn-secondary';
   if (State.uploadedImageSrc) {
@@ -2269,10 +2280,9 @@ function newCameraPreviewRequest() {
   return cameraPreviewRequest.signal;
 }
 
-function returnHomeFromCameraFlow() {
+function resetCameraFlow() {
   cameraFlowGeneration++;
   stopCameraSelectPreview();
-  stopCameraAdjustmentPreview();
   stopCameraStream();
   State.cameraSelectContinuing = false;
   State.calibrationScreenStarting = false;
@@ -2281,9 +2291,19 @@ function returnHomeFromCameraFlow() {
   resetTrackingAvailability();
   hideModal(EL.loadingOverlay);
   hideModal(EL.errorModal);
+}
+
+function returnHomeFromCameraFlow() {
+  resetCameraFlow();
   showScreen(EL.homeScreen);
   updateHomeDataSummary();
   EL.startCalibBtn.focus();
+}
+
+function returnToCameraSelect() {
+  resetCameraFlow();
+  void beginCameraSelectScreen();
+  EL.cameraDeviceSelect.focus();
 }
 
 function getCameraConstraints(deviceId = State.selectedCameraDeviceId) {
@@ -2398,34 +2418,6 @@ function handleCameraAccessError(err, fallbackMessage = '摄像头访问失败')
 }
 
 
-function stopCameraAdjustmentPreview() {
-  if (!EL.cameraAdjustVideo) return;
-  EL.cameraAdjustVideo.pause();
-  EL.cameraAdjustVideo.srcObject = null;
-}
-
-function syncCameraAdjustmentPreview() {
-  if (!isCameraAdjustScreenActive()) return false;
-  const sourceVideo = document.getElementById('webgazerVideoFeed');
-  const stream = sourceVideo && sourceVideo.srcObject;
-
-  if (!stream) {
-    EL.cameraAdjustStatus.textContent = '摄像头画面尚未就绪，请稍候…';
-    return false;
-  }
-
-  if (EL.cameraAdjustVideo.srcObject !== stream) {
-    EL.cameraAdjustVideo.srcObject = stream;
-  }
-
-  EL.cameraAdjustVideo.play().catch(() => {
-    if (EL.cameraAdjustVideo.srcObject !== stream) return;
-    EL.cameraAdjustStatus.textContent = '请点击预览区域或继续按钮以激活摄像头画面';
-  });
-  EL.cameraAdjustStatus.textContent = '请让双眼位于画面中央，并保持面部清晰可见';
-  return true;
-}
-
 // ─── 更新视线光标位置 ──────────────────────────────────────────
 function moveCursor(cursorEl, x, y) {
   if (!cursorEl) return;
@@ -2440,10 +2432,6 @@ function isCalibrationScreenActive() {
 
 function isCameraSelectScreenActive() {
   return EL.cameraSelectScreen && !EL.cameraSelectScreen.classList.contains('hidden');
-}
-
-function isCameraAdjustScreenActive() {
-  return EL.cameraAdjustScreen && !EL.cameraAdjustScreen.classList.contains('hidden');
 }
 
 // ─── MediaPipe iris tracker───────────────────
@@ -2549,7 +2537,7 @@ function buildCalibrationPoints() {
   if (isScreen) {
     const { innerWidth: width, innerHeight: height } = window;
     const headerH = document.getElementById('calibration-header')?.offsetHeight ?? 90;
-    const top = Math.max(headerH + 24, height * 0.08);
+    const top = Math.max(headerH + 40, height * 0.08);
     const bottom = Math.min(height * 0.93, height - 42);
     const middle = top < height * 0.50 ? height * 0.50 : (top + bottom) / 2;
     const left = Math.max(width * 0.08, 42);
@@ -2594,9 +2582,7 @@ function activateCalibPoint(index) {
     const isActive = (i === index);
     const isDone   = p.done;
     p.el.style.opacity   = (isActive || isDone) ? '1' : '0.3';
-    p.el.style.transform = isActive && !isDone
-      ? 'translate(-50%,-50%) scale(1.25)'
-      : 'translate(-50%,-50%) scale(1)';
+    p.el.classList.toggle('current', isActive);
   });
 }
 
@@ -2655,8 +2641,8 @@ async function recordCalibrationPoint(index) {
   State.calibrationRecording = true;
   try {
     if (!await recordIrisCalibrationSamples(point, index)) return;
-    EL.calibStatusText.textContent = State.experimentMode === 'screen' ? '屏幕校准' : '校准进行中';
     if (!isCalibrationScreenActive() || State.calibPoints[index] !== point) return;
+    EL.calibStatusText.textContent = State.experimentMode === 'screen' ? '屏幕校准' : '校准进行中';
 
     point.clicks++;
 
@@ -2674,8 +2660,6 @@ async function recordCalibrationPoint(index) {
         try { irisTracker.model = IrisEngine.fitRidge(irisTracker.samples); } catch (_) {}
       }
       point.el.classList.add('done');
-      point.el.style.transform = 'translate(-50%,-50%) scale(1)';
-      prog.textContent = '';
       updateCalibProgress();
 
       const next = State.calibPoints.findIndex((p, j) => j > index && !p.done);
@@ -2725,13 +2709,6 @@ function handlePreCalibrationStepKeydown(event) {
     event.preventDefault();
     event.stopImmediatePropagation();
     handleCameraSelectContinue();
-    return;
-  }
-
-  if (isCameraAdjustScreenActive()) {
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    showHeadStillStartModal();
   }
 }
 
@@ -2777,7 +2754,7 @@ async function onCalibrationComplete() {
   const completedRounds = getCompletedRounds();
   const next = getActiveExperimentRounds().find((round, index) =>
     round.mode === State.calibratedMode && !completedRounds.has(index + 1));
-  if (next) selectImage(next.imageId, mode, { preserveRoundOrder: true });
+  if (next && getSelectedImage()?.group !== 'external') selectImage(next.imageId, mode, { preserveRoundOrder: true });
   try {
     if (getSelectedImage()) await startTracking();
   } catch (error) {
@@ -2982,7 +2959,6 @@ async function startCalibrationFromHome() {
 }
 
 async function beginCameraSelectScreen() {
-  stopCameraAdjustmentPreview();
   stopCameraSelectPreview();
   showScreen(EL.cameraSelectScreen);
   await refreshCameraDevices();
@@ -3012,30 +2988,21 @@ async function handleCameraSelectContinue() {
     const ready = await initIrisTracker(generation);
     if (ready && generation === cameraFlowGeneration) {
       hideModal(EL.loadingOverlay);
-      beginCameraAdjustmentScreen();
-      EL.cameraAdjustContinueBtn.focus();
+      showHeadStillStartModal();
     }
   } finally {
     if (generation === cameraFlowGeneration) State.cameraSelectContinuing = false;
   }
 }
 
-function beginCameraAdjustmentScreen() {
-  try { irisTracker.resume(); } catch (_) {}
-  EL.gazeCursor.classList.add('hidden');
-  showScreen(EL.cameraAdjustScreen);
-  syncCameraAdjustmentPreview();
-  const generation = cameraFlowGeneration;
-  for (const delay of [300, 1000]) {
-    setTimeout(() => {
-      if (generation === cameraFlowGeneration) syncCameraAdjustmentPreview();
-    }, delay);
-  }
-}
-
 function showHeadStillStartModal() {
   const modal = $('head-still-start-modal');
   if (!modal.open) modal.showModal();
+}
+
+function backFromHeadStillStart() {
+  if (isCameraSelectScreenActive()) returnToCameraSelect();
+  else returnHomeFromCameraFlow();
 }
 
 function confirmHeadStillStart() {
@@ -3052,7 +3019,6 @@ async function beginCalibrationScreen() {
   try {
     State.calibrationDone = false;
     State.calibPoints = [];
-    stopCameraAdjustmentPreview();
     try { irisTracker.resume(); } catch (_) {}
     const screenMode = State.experimentMode === 'screen';
     EL.calibScreen.classList.toggle('screen-experiment', screenMode);
@@ -3098,7 +3064,6 @@ function refreshCalibrationStatus() {
   EL.calibStatusLabel.textContent = ready
     ? (Number.isFinite(error) ? `已校准 · 交叉验证误差 ${Math.round(error)}px` : `${State.calibrationSession.label} 校准完成`)
     : needsCalibration ? '请为当前模式重新校准' : '未校准';
-  EL.startCalibBtn.textContent = ready || needsCalibration ? '重新校准' : '选择摄像头并校准';
   if (ready && getSelectedImage()) {
     enableTrackButton();
   } else {
@@ -3228,34 +3193,33 @@ async function refreshRunVideoButton(run) {
   if (State.currentReportRun === run) button.disabled = !blob;
 }
 
-function confirmSameModeRound(run, nextIndex) {
+function showNextRoundModal(run, nextIndex, next) {
+  const secondHalf = next.mode !== run.mode;
   const modal = $('next-round-modal');
-  $('next-round-summary').textContent =
-    `第 ${run.roundIndex} 轮已完成，准备进入第 ${nextIndex} 轮（${getActiveExperimentRounds()[nextIndex - 1].imageId}）`;
+  $('next-round-summary').textContent = secondHalf
+    ? `前半部分（${modeLabel(run.mode)}）已完成，准备进入后半部分（${modeLabel(next.mode)}）校准`
+    : `第 ${run.roundIndex} 轮已完成，准备进入第 ${nextIndex} 轮（${next.imageId}）`;
   const confirm = $('confirm-next-round-btn');
   const report = () => {
-    modal.close();
     State.headStillMode = null;
     showDataScreen(run);
+    modal.close();
     $('back-home-btn').focus();
   };
   $('view-round-report-btn').onclick = report;
-  modal.oncancel = event => {
-    event.preventDefault();
-    report();
-  };
+  modal.oncancel = event => event.preventDefault();
   confirm.onclick = async () => {
     if (!modal.open) return;
     modal.close();
     selectExperimentRound(nextIndex);
-    await startTracking();
-    if (!State.isTracking) report();
-  };
-  modal.onkeydown = event => {
-    if (event.key !== ' ' && event.key !== 'Enter') return;
-    if (event.target === $('view-round-report-btn')) return;
-    event.preventDefault();
-    if (!event.repeat) confirm.click();
+    if (!secondHalf && isCalibrationValid()) {
+      await startTracking();
+      if (State.isTracking) return;
+    }
+    State.headStillMode = null;
+    updateHeadStillPerimeter();
+    if (State.irisTrackerReady) showHeadStillStartModal();
+    else await startCalibrationFromHome();
   };
   modal.showModal();
 }
@@ -3296,6 +3260,7 @@ async function startTracking() {
   State.calibrationSession.experimentRounds = getActiveExperimentRounds();
   State.gazeHistory     = [];
   State.isTracking      = true;
+  EL.stopTrackingBtn.disabled = false;
   State.trackingStartTime = Date.now();
   State.trackingStartedAt = new Date().toISOString();
   State.trackingImage = {
@@ -3321,6 +3286,7 @@ async function startTracking() {
 async function stopTracking({ interrupted = false } = {}) {
   if (!State.isTracking) return;
   State.isTracking = false;
+  EL.stopTrackingBtn.disabled = true;
   const duration = (Date.now() - State.trackingStartTime) / 1000;
   const endedAt = new Date().toISOString();
   trackingStopping = true;
@@ -3348,8 +3314,12 @@ async function stopTracking({ interrupted = false } = {}) {
 
   const nextIndex = run.roundIndex + 1;
   const next = run.roundIndex && getActiveExperimentRounds()[nextIndex - 1];
-  if (next?.mode === run.mode && isCalibrationValid() && !getCompletedRounds().has(nextIndex)) {
-    confirmSameModeRound(run, nextIndex);
+  if (next && !getCompletedRounds().has(nextIndex)) {
+    if (next.mode !== run.mode || !isCalibrationValid()) {
+      State.headStillMode = null;
+      updateHeadStillPerimeter();
+    }
+    showNextRoundModal(run, nextIndex, next);
     return;
   }
   State.headStillMode = null;
@@ -6631,7 +6601,7 @@ function bindEvents() {
   });
   EL.cancelLoadingBtn.addEventListener('click', returnHomeFromCameraFlow);
   EL.errorBackHomeBtn.addEventListener('click', returnHomeFromCameraFlow);
-  EL.cancelCalibBtn.addEventListener('click', returnHomeFromCameraFlow);
+  EL.cancelCalibBtn.addEventListener('click', returnToCameraSelect);
 
   // 校准
   document.querySelectorAll('[data-experiment-mode]').forEach(button => {
@@ -6656,13 +6626,11 @@ function bindEvents() {
   EL.cameraRefreshBtn.addEventListener('click', refreshCameraDevices);
   EL.cameraSelectContinueBtn.addEventListener('click', handleCameraSelectContinue);
   EL.cameraSelectBackBtn.addEventListener('click', returnHomeFromCameraFlow);
-  EL.cameraAdjustContinueBtn.addEventListener('click', showHeadStillStartModal);
-  EL.cameraAdjustBackBtn.addEventListener('click', returnHomeFromCameraFlow);
   $('confirm-head-still-btn').addEventListener('click', confirmHeadStillStart);
-  $('cancel-head-still-btn').addEventListener('click', returnHomeFromCameraFlow);
+  $('cancel-head-still-btn').addEventListener('click', backFromHeadStillStart);
   $('head-still-start-modal').addEventListener('cancel', event => {
     event.preventDefault();
-    returnHomeFromCameraFlow();
+    backFromHeadStillStart();
   });
 
   // 开始追踪
@@ -6684,12 +6652,15 @@ function bindEvents() {
   });
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
-    if ($('head-still-start-modal').open) return;
+    if ($('head-still-start-modal').open || $('next-round-modal').open) return;
     if (EL.loadingOverlay.classList.contains('active') || EL.errorModal.classList.contains('active')
-        || isCalibrationScreenActive() || isCameraSelectScreenActive() || isCameraAdjustScreenActive()) {
+        || isCameraSelectScreenActive()) {
       event.preventDefault();
       returnHomeFromCameraFlow();
-    } else if (State.isTracking && State.experimentMode === 'screen') {
+    } else if (isCalibrationScreenActive()) {
+      event.preventDefault();
+      returnToCameraSelect();
+    } else if (State.isTracking) {
       event.preventDefault();
       stopTracking();
     }

@@ -18,6 +18,8 @@
   --brand-gradient: linear-gradient(100deg, var(--brand-gold), var(--brand-lime) 56%, var(--brand-olive));
   --brand-action: linear-gradient(108deg, var(--brand-forest-hover), var(--brand-forest));
   --brand-action-hover: linear-gradient(108deg, #37491b, #485d22);
+  --flow-action-height: 60px;
+  --flow-action-width: min(152px, 48vw);
 
   --heat-blue: var(--brand-forest);
   --heat-cyan: #386C6B;
@@ -1126,6 +1128,18 @@ dialog[open],
   background: var(--ink);
 }
 
+.camera-select-preview {
+  width: min(100%, 480px);
+  max-height: min(100%, 360px);
+  aspect-ratio: 4 / 3;
+  margin: auto;
+}
+
+#camera-select-video {
+  position: absolute;
+  inset: 0;
+}
+
 #camera-select-video,
 #camera-adjust-video {
   display: block;
@@ -1279,8 +1293,8 @@ dialog[open],
 
 .calib-point {
   position: absolute;
-  width: 44px;
-  height: 44px;
+  width: 72px;
+  height: 72px;
   pointer-events: none;
   transform: translate(-50%, -50%);
 }
@@ -1288,20 +1302,25 @@ dialog[open],
 .calib-point-ring {
   position: absolute;
   inset: 0;
-  border: 2px solid var(--heat-blue);
+  border: 3px solid var(--brand-forest-hover);
   border-radius: 50%;
   background: rgb(43 84 63 / 0.14);
   transition: all 220ms ease;
+}
+
+.calib-point.current:not(.done) .calib-point-ring {
+  background: #fff;
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--brand-forest-hover);
 }
 
 .calib-point-dot {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 10px;
-  height: 10px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
-  background: var(--heat-red);
+  background: radial-gradient(circle, #fff 2px, #d93829 3px);
   transform: translate(-50%, -50%);
   transition: all 220ms ease;
 }
@@ -1328,25 +1347,28 @@ dialog[open],
 
 .calib-point-progress {
   position: absolute;
-  top: -15px;
+  bottom: 3px;
   left: 50%;
-  color: var(--text-secondary);
-  font-size: 10px;
-  font-weight: 800;
   white-space: nowrap;
   transform: translateX(-50%);
 }
 
+.calib-point:not(.current) .calib-point-progress { visibility: hidden; }
+
 .calib-point-index {
   position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  font-size: 13px;
+  top: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.calib-point-index,
+.calib-point-progress {
+  color: var(--ink);
+  font-size: 23px;
   font-weight: 850;
-  pointer-events: none;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
 .calib-point.done .calib-point-index { opacity: 0; }
@@ -1480,7 +1502,7 @@ dialog[open],
 
 #tracking-banner {
   position: fixed;
-  bottom: 32px;
+  bottom: calc(var(--flow-action-height) + 12px);
   left: 50%;
   z-index: 460;
   display: flex;
@@ -1511,24 +1533,9 @@ dialog[open],
 
 #stop-tracking-btn {
   position: fixed;
-  top: 24px;
-  right: 24px;
+  bottom: 0;
+  right: 0;
   z-index: 460;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 42px;
-  height: 42px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 50%;
-  background: var(--danger);
-  cursor: pointer;
-  transition: transform var(--transition), background var(--transition);
-}
-
-#stop-tracking-btn:hover {
-  background: #a93634;
-  transform: scale(1.04);
 }
 
 #calibration-screen.screen-experiment #calibration-paper-frame,
@@ -1544,17 +1551,6 @@ dialog[open],
   border: 0;
   box-shadow: none;
 }
-
-#tracking-screen.screen-experiment #stop-tracking-btn {
-  top: 8px;
-  right: 12px;
-  width: 36px;
-  height: 36px;
-  background: #242b32;
-  box-shadow: none;
-}
-
-#tracking-screen.screen-experiment #stop-tracking-btn:hover { background: #a93634; }
 
 /* ===========================
    Report Screen
@@ -2793,7 +2789,6 @@ dialog[open],
   }
 
   .camera-select-header,
-  .camera-select-footer,
   .camera-adjust-header,
   .camera-adjust-footer {
     align-items: stretch;
@@ -2806,11 +2801,47 @@ dialog[open],
     text-align: left;
   }
 
-  .camera-select-footer .btn,
   .camera-adjust-footer .btn {
     width: 100%;
     border-left: none;
   }
+}
+
+.camera-select-footer,
+.next-round-actions {
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+
+#head-still-start-modal,
+#next-round-modal {
+  position: fixed;
+  inset: auto 0 0 auto;
+  margin: 0;
+  width: min(460px, 100%);
+  max-width: 100%;
+  border-right: 0;
+  border-bottom: 0;
+}
+
+.flow-next.btn {
+  width: var(--flow-action-width);
+  min-height: var(--flow-action-height);
+  padding: 0 16px;
+  justify-content: space-between;
+  flex-shrink: 0;
+  border-radius: 0;
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.flow-next.btn-primary:not(:disabled) { background: var(--brand-forest-hover); }
+.flow-next.btn-primary:hover:not(:disabled) { background: #37491b; }
+
+.flow-next::after {
+  content: "\2192" / "";
+  font-size: 22px;
+  line-height: 1;
 }
 
 @media (max-width: 680px) {

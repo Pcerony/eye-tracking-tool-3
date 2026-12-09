@@ -113,14 +113,14 @@
     </div>
 
     <div class="camera-select-footer">
-      <button class="btn btn-ghost" id="camera-select-back-btn">返回首页</button>
-      <button class="btn btn-primary" id="camera-select-continue-btn">使用此摄像头（Space）</button>
+      <button class="btn btn-ghost" id="camera-select-back-btn" type="button">返回上一步</button>
+      <button class="btn btn-primary flow-next" id="camera-select-continue-btn" type="button">下一步</button>
     </div>
   </div>
 </div>
 
 <!-- ========== 摄像头调整界面 ========== -->
-<div id="camera-adjust-screen" class="screen hidden">
+<div id="camera-adjust-screen" class="screen hidden" inert>
   <div class="camera-adjust-shell">
     <header class="camera-adjust-header">
       <div>
@@ -153,7 +153,7 @@
       <div class="calib-progress-label">
         <span id="calib-status-text">校准进行中</span>
         <span id="calib-progress-pct">0%</span>
-        <button class="btn btn-secondary" id="cancel-calib-btn" type="button">取消校准</button>
+        <button class="btn btn-secondary" id="cancel-calib-btn" type="button">返回上一步</button>
       </div>
       <div class="calib-progress-bar">
         <div class="calib-progress-fill" id="calib-progress-fill"></div>
@@ -195,27 +195,23 @@
     <div class="tracking-dot"></div>
     <span>正在记录打印标识视线坐标...</span>
   </div>
-  <button id="stop-tracking-btn" title="结束追踪">
-    <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-      <path d="M15 5L5 15M5 5L15 15" stroke="white" stroke-width="2" stroke-linecap="round"/>
-    </svg>
-  </button>
+  <button class="btn btn-primary flow-next" id="stop-tracking-btn" type="button" aria-keyshortcuts="Escape">下一步</button>
 </div>
 
 <dialog id="head-still-start-modal" aria-labelledby="head-still-start-title" aria-describedby="head-still-start-message">
   <h2 id="head-still-start-title" class="modal-title">请勿移动头部</h2>
   <p id="head-still-start-message" class="modal-desc">从现在开始，请勿移动头部，直到屏幕四周的黄色光带消失。</p>
   <div class="next-round-actions">
-    <button class="btn btn-primary" id="confirm-head-still-btn" type="button" autofocus>开始校准</button>
-    <button class="btn btn-ghost" id="cancel-head-still-btn" type="button">返回首页</button>
+    <button class="btn btn-ghost" id="cancel-head-still-btn" type="button">返回上一步</button>
+    <button class="btn btn-primary flow-next" id="confirm-head-still-btn" type="button" autofocus>下一步</button>
   </div>
 </dialog>
 
-<dialog id="next-round-modal" aria-labelledby="next-round-summary" aria-describedby="head-still-perimeter">
+<dialog id="next-round-modal" aria-labelledby="next-round-summary">
   <h2 id="next-round-summary" class="modal-title"></h2>
   <div class="next-round-actions">
-    <button class="btn btn-primary" id="confirm-next-round-btn" type="button" autofocus>进入下一轮（Space / Enter）</button>
-    <button class="btn btn-ghost" id="view-round-report-btn" type="button">查看本轮报告</button>
+    <button class="btn btn-ghost" id="view-round-report-btn" type="button">查看结果</button>
+    <button class="btn btn-primary flow-next" id="confirm-next-round-btn" type="button" autofocus>下一步</button>
   </div>
 </dialog>
 
@@ -651,7 +647,7 @@
             <span class="status-dot"></span>
             <span id="calib-status-label">未校准</span>
           </div>
-          <button class="btn btn-primary" id="start-calib-btn">开始校准</button>
+          <button class="btn btn-primary flow-next" id="start-calib-btn" type="button">下一步</button>
         </div>
       </div>
 
