@@ -225,6 +225,7 @@ const I18N_TEXT = {
     '未检测到可用摄像头': 'No available camera detected',
     '无法读取摄像头列表': 'Unable to read the camera list',
     '无法预览所选摄像头': 'Unable to preview the selected camera',
+    '无法预览': 'Preview unavailable',
     '摄像头访问失败': 'Camera access failed',
     '您拒绝了摄像头权限。请在浏览器地址栏点击摄像头图标，允许访问后再重试。': 'Camera permission was denied. Click the camera icon in the browser address bar, allow access, and retry.',
     '未检测到摄像头设备，请确认摄像头已连接并正常工作。': 'No camera device was detected. Confirm that the camera is connected and working.',
@@ -550,6 +551,7 @@ const I18N_TEXT = {
     '未检测到可用摄像头': '利用可能なカメラが検出されません',
     '无法读取摄像头列表': 'カメラ一覧を読み込めません',
     '无法预览所选摄像头': '選択したカメラをプレビューできません',
+    '无法预览': 'プレビュー不可',
     '摄像头访问失败': 'カメラアクセスに失敗しました',
     '您拒绝了摄像头权限。请在浏览器地址栏点击摄像头图标，允许访问后再重试。': 'カメラ権限が拒否されました。ブラウザのアドレスバーのカメラアイコンから許可し、再試行してください。',
     '未检测到摄像头设备，请确认摄像头已连接并正常工作。': 'カメラデバイスが検出されません。接続と動作を確認してください。',
@@ -907,7 +909,7 @@ const State = {
   cameraDevices: [],
   selectedCameraDeviceId: '',
   activeCameraDeviceId: '',
-  cameraSelectPreviewStream: null,
+  cameraSelectPreviewStreams: new Map(),
   gazePlaybackPlaying: false,
   gazePlaybackFrameId: null,
   gazePlaybackStartedAt: 0,
@@ -961,7 +963,7 @@ const EL = {
 
   // 摄像头选择
   cameraDeviceSelect: $('camera-device-select'),
-  cameraSelectVideo: $('camera-select-video'),
+  cameraPreviewGrid: $('camera-preview-grid'),
   cameraSelectStatus: $('camera-select-status'),
   cameraSelectContinueBtn: $('camera-select-continue-btn'),
   cameraSelectBackBtn: $('camera-select-back-btn'),
@@ -2259,25 +2261,37 @@ function stopCameraStream() {
 }
 
 let cameraPreviewRequest;
+const pendingCameraPreviewOpens = new Set();
 let cameraFlowGeneration = 0;
+
+function releaseCameraPreview(video, stream) {
+  IrisEngine.stopMediaStream(stream);
+  video.pause();
+  video.srcObject = null;
+  State.cameraSelectPreviewStreams.delete(video);
+}
 
 function stopCameraSelectPreview() {
   cameraPreviewRequest?.abort();
   cameraPreviewRequest = null;
-  if (State.cameraSelectPreviewStream) {
-    IrisEngine.stopMediaStream(State.cameraSelectPreviewStream);
+  for (const [video, stream] of State.cameraSelectPreviewStreams) {
+    releaseCameraPreview(video, stream);
   }
-  State.cameraSelectPreviewStream = null;
-  if (EL.cameraSelectVideo) {
-    EL.cameraSelectVideo.pause();
-    EL.cameraSelectVideo.srcObject = null;
-  }
+  return Promise.allSettled(pendingCameraPreviewOpens);
 }
 
-function newCameraPreviewRequest() {
-  stopCameraSelectPreview();
-  cameraPreviewRequest = new AbortController();
-  return cameraPreviewRequest.signal;
+function openCameraSelectStream(constraints, signal, onOpen) {
+  signal.throwIfAborted();
+  // getUserMedia cannot be aborted; keep it tracked until any late stream is stopped.
+  const pending = navigator.mediaDevices.getUserMedia(constraints).then(stream => {
+    if (signal.aborted) {
+      IrisEngine.stopMediaStream(stream);
+      signal.throwIfAborted();
+    }
+    onOpen(stream);
+  }).finally(() => pendingCameraPreviewOpens.delete(pending));
+  pendingCameraPreviewOpens.add(pending);
+  return pending;
 }
 
 function resetCameraFlow() {
@@ -2331,11 +2345,18 @@ function populateCameraDeviceSelect() {
     EL.cameraDeviceSelect.appendChild(option);
   });
 
-  if (State.selectedCameraDeviceId && State.cameraDevices.some(device => device.deviceId === State.selectedCameraDeviceId)) {
-    EL.cameraDeviceSelect.value = State.selectedCameraDeviceId;
-  } else if (State.cameraDevices.length) {
-    State.selectedCameraDeviceId = State.cameraDevices[0].deviceId;
-    EL.cameraDeviceSelect.value = State.selectedCameraDeviceId;
+  if (!State.cameraDevices.some(device => device.deviceId === State.selectedCameraDeviceId)) {
+    State.selectedCameraDeviceId = State.cameraDevices[0]?.deviceId ?? '';
+  }
+  EL.cameraDeviceSelect.value = State.selectedCameraDeviceId;
+}
+
+function selectCameraDevice(deviceId) {
+  if (State.cameraSelectContinuing) return;
+  State.selectedCameraDeviceId = deviceId;
+  EL.cameraDeviceSelect.value = deviceId;
+  for (const tile of EL.cameraPreviewGrid.children) {
+    tile.setAttribute('aria-pressed', String(tile.dataset.deviceId === deviceId));
   }
 }
 
@@ -2349,19 +2370,29 @@ async function refreshCameraDevices() {
     return false;
   }
 
-  const signal = newCameraPreviewRequest();
+  const drained = stopCameraSelectPreview();
+  cameraPreviewRequest = new AbortController();
+  const signal = cameraPreviewRequest.signal;
+  EL.cameraPreviewGrid.replaceChildren();
+  EL.cameraPreviewGrid.dataset.count = '0';
+  EL.cameraDeviceSelect.replaceChildren();
   EL.cameraSelectStatus.textContent = '正在请求摄像头权限…';
 
   try {
-    const permissionStream = await IrisEngine.waitForCameraStep(
-      () => navigator.mediaDevices.getUserMedia({ video: true }), signal, 'Camera permission', IrisEngine.stopMediaStream);
-    IrisEngine.stopMediaStream(permissionStream);
+    await drained;
     signal.throwIfAborted();
 
-    const devices = await IrisEngine.waitForCameraStep(
-      () => navigator.mediaDevices.enumerateDevices(), signal, 'Camera discovery');
+    const enumerateCameras = async () => (await IrisEngine.waitForCameraStep(
+      () => navigator.mediaDevices.enumerateDevices(), signal, 'Camera discovery'
+    )).filter(device => device.kind === 'videoinput');
+    let devices = await enumerateCameras();
     signal.throwIfAborted();
-    State.cameraDevices = devices.filter(device => device.kind === 'videoinput');
+    if (devices.some(device => !device.deviceId)) {
+      await openCameraSelectStream({ video: true, audio: false }, signal, IrisEngine.stopMediaStream);
+      devices = await enumerateCameras();
+      signal.throwIfAborted();
+    }
+    State.cameraDevices = devices.filter(device => device.deviceId);
     populateCameraDeviceSelect();
 
     if (!State.cameraDevices.length) {
@@ -2370,33 +2401,58 @@ async function refreshCameraDevices() {
     }
 
     EL.cameraSelectStatus.textContent = `检测到 ${State.cameraDevices.length} 个摄像头`;
-    return await startCameraSelectPreview(State.selectedCameraDeviceId, signal);
+    const previews = State.cameraDevices.map((device, index) => createCameraPreviewTile(device, index));
+    EL.cameraPreviewGrid.dataset.count = String(previews.length);
+    selectCameraDevice(State.selectedCameraDeviceId);
+    await Promise.allSettled(previews.map(preview => startCameraSelectPreview(preview, signal)));
+    return !signal.aborted;
   } catch (err) {
     if (!signal.aborted) handleCameraAccessError(err, '无法读取摄像头列表');
     return false;
   }
 }
 
-async function startCameraSelectPreview(deviceId, signal = newCameraPreviewRequest()) {
-  if (!deviceId) return false;
+function createCameraPreviewTile(device, index) {
+  const tile = document.createElement('button');
+  tile.type = 'button';
+  tile.className = 'camera-preview-tile';
+  tile.dataset.deviceId = device.deviceId;
+  tile.addEventListener('click', () => selectCameraDevice(device.deviceId));
 
+  const video = document.createElement('video');
+  video.autoplay = true;
+  video.muted = true;
+  video.playsInline = true;
+  video.setAttribute('aria-hidden', 'true');
+
+  const fallback = document.createElement('span');
+  fallback.className = 'camera-preview-fallback';
+  fallback.hidden = true;
+  const label = document.createElement('span');
+  label.className = 'camera-preview-label';
+  label.textContent = formatCameraLabel(device, index);
+  tile.append(video, fallback, label);
+  EL.cameraPreviewGrid.appendChild(tile);
+  return { deviceId: device.deviceId, video, fallback };
+}
+
+async function startCameraSelectPreview({ deviceId, video, fallback }, signal) {
   try {
-    const stream = await IrisEngine.waitForCameraStep(
-      () => navigator.mediaDevices.getUserMedia(getCameraConstraints(deviceId)), signal, 'Camera preview', IrisEngine.stopMediaStream);
-    if (signal.aborted) {
-      IrisEngine.stopMediaStream(stream);
-      return false;
-    }
-    State.cameraSelectPreviewStream = stream;
-    EL.cameraSelectVideo.srcObject = stream;
-    await IrisEngine.waitForCameraStep(() => EL.cameraSelectVideo.play(), signal, 'Camera preview playback');
-    return !signal.aborted;
-  } catch (err) {
-    if (!signal.aborted) {
-      stopCameraSelectPreview();
-      handleCameraAccessError(err, '无法预览所选摄像头');
-    }
-    return false;
+    await openCameraSelectStream({
+      video: { deviceId: { exact: deviceId }, width: { ideal: 320 }, height: { ideal: 240 } },
+      audio: false,
+    }, signal, stream => {
+      State.cameraSelectPreviewStreams.set(video, stream);
+      video.srcObject = stream;
+    });
+    signal.throwIfAborted();
+    await IrisEngine.waitForCameraStep(() => video.play(), signal, 'Camera preview playback');
+  } catch {
+    if (signal.aborted) return;
+    const stream = State.cameraSelectPreviewStreams.get(video);
+    if (stream) releaseCameraPreview(video, stream);
+    fallback.textContent = '无法预览';
+    fallback.hidden = false;
   }
 }
 
@@ -2964,10 +3020,8 @@ async function beginCameraSelectScreen() {
   await refreshCameraDevices();
 }
 
-async function handleCameraDeviceChange() {
-  if (State.cameraSelectContinuing) return;
-  State.selectedCameraDeviceId = EL.cameraDeviceSelect.value;
-  await startCameraSelectPreview(State.selectedCameraDeviceId);
+function handleCameraDeviceChange() {
+  selectCameraDevice(EL.cameraDeviceSelect.value);
 }
 
 async function handleCameraSelectContinue() {
@@ -2981,10 +3035,12 @@ async function handleCameraSelectContinue() {
   State.cameraSelectContinuing = true;
   const generation = cameraFlowGeneration;
   try {
-    stopCameraSelectPreview();
+    const drained = stopCameraSelectPreview();
     showModal(EL.loadingOverlay);
     EL.cancelLoadingBtn.focus();
     EL.loadingStatus.textContent = '正在启用所选摄像头…';
+    await drained;
+    if (generation !== cameraFlowGeneration) return;
     const ready = await initIrisTracker(generation);
     if (ready && generation === cameraFlowGeneration) {
       hideModal(EL.loadingOverlay);
