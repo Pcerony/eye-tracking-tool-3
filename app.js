@@ -908,6 +908,7 @@ const State = {
   lastReportRunId: null,
   cameraDevices: [],
   selectedCameraDeviceId: '',
+  cameraSelectionRequired: false,
   activeCameraDeviceId: '',
   cameraSelectPreviewStreams: new Map(),
   gazePlaybackPlaying: false,
@@ -2346,7 +2347,7 @@ function populateCameraDeviceSelect() {
   });
 
   if (!State.cameraDevices.some(device => device.deviceId === State.selectedCameraDeviceId)) {
-    State.selectedCameraDeviceId = State.cameraDevices[0]?.deviceId ?? '';
+    State.selectedCameraDeviceId = State.cameraSelectionRequired ? '' : (State.cameraDevices[0]?.deviceId ?? '');
   }
   EL.cameraDeviceSelect.value = State.selectedCameraDeviceId;
 }
@@ -3020,6 +3021,14 @@ async function beginCameraSelectScreen() {
   await refreshCameraDevices();
 }
 
+async function reselectRoundCamera() {
+  resetCameraFlow();
+  State.cameraSelectionRequired = true;
+  State.selectedCameraDeviceId = '';
+  EL.cameraDeviceSelect.value = '';
+  await beginCameraSelectScreen();
+}
+
 function handleCameraDeviceChange() {
   selectCameraDevice(EL.cameraDeviceSelect.value);
 }
@@ -3032,6 +3041,7 @@ async function handleCameraSelectContinue() {
     return;
   }
 
+  State.cameraSelectionRequired = false;
   State.cameraSelectContinuing = true;
   const generation = cameraFlowGeneration;
   try {
@@ -3268,7 +3278,11 @@ function showNextRoundModal(run, nextIndex, next) {
     if (!modal.open) return;
     modal.close();
     selectExperimentRound(nextIndex);
-    if (!secondHalf && isCalibrationValid()) {
+    if (secondHalf) {
+      await reselectRoundCamera();
+      return;
+    }
+    if (isCalibrationValid()) {
       await startTracking();
       if (State.isTracking) return;
     }
@@ -6828,12 +6842,9 @@ function bindEvents() {
     const index = getNextRoundIndex();
     if (!index) return;
     selectExperimentRound(index);
-    if (isCalibrationValid()) {
-      stopGazePlayback(false);
-      return startTracking();
-    }
-    EL.backHomeBtn.click();
-    EL.startCalibBtn.focus();
+    stopGazePlayback(false);
+    if (isCalibrationValid()) return startTracking();
+    return reselectRoundCamera();
   });
   EL.backHomeBtn.addEventListener('click', () => {
     stopGazePlayback(false);
