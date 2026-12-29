@@ -598,6 +598,10 @@
           <option value="ja">日本語</option>
         </select>
       </div>
+      <button type="button" class="header-badge" id="toggle-data-drawer-btn" aria-expanded="false" aria-controls="card-data">
+        <span>数据回顾与存档</span>
+        <span id="drawer-run-badge" aria-hidden="true">0</span>
+      </button>
       <a href="dist/index.html" class="header-badge" style="text-decoration:none">幻灯片展示</a>
       <button type="button" class="header-badge tracking-sync-btn" id="tracking-sync-btn" aria-haspopup="dialog">正在读取</button>
     </div>
@@ -618,13 +622,31 @@
     </form>
   </dialog>
 
+  <div id="card-data" role="region" aria-labelledby="toggle-data-drawer-btn" inert>
+    <div class="archive-row">
+      <div class="data-card-summary">
+        <div>
+          <span>当前参与者</span>
+          <strong id="home-participant-count">未选择</strong>
+        </div>
+        <div>
+          <span>追踪记录</span>
+          <strong id="home-run-count">0</strong>
+        </div>
+      </div>
+
+      <div class="card-actions">
+        <button class="btn btn-ghost" id="import-archive-home-btn">导入存档</button>
+        <button class="btn btn-primary" id="open-data-btn">打开回顾</button>
+      </div>
+    </div>
+  </div>
+
   <main class="home-main">
     <div class="home-cards">
-      <!-- 步骤1：校准 -->
       <div class="home-card" id="card-calibrate">
-        <div class="card-number" aria-hidden="true">01</div>
         <div class="card-content">
-          <h3 class="card-title">摄像头校准</h3>
+          <h3 class="card-title">实验设置与追踪</h3>
           <label class="participant-field" for="participant-id-input">
             <span>参与者姓名</span>
             <input id="participant-id-input" type="text" maxlength="48" placeholder="请输入参与者姓名" autocomplete="name" required />
@@ -636,12 +658,14 @@
                 <button type="button" data-experiment-mode="paper" aria-pressed="true">纸质模式</button>
                 <button type="button" data-experiment-mode="screen" aria-pressed="false">屏幕模式</button>
               </div>
+              <span>起始标识</span>
               <div class="experiment-signs" role="group" aria-label="起始标识">
                 <button type="button" data-starting-sign="a1" aria-pressed="true">a1</button>
                 <button type="button" data-starting-sign="a2" aria-pressed="false">a2</button>
                 <button type="button" data-starting-sign="b1" aria-pressed="false">b1</button>
                 <button type="button" data-starting-sign="b2" aria-pressed="false">b2</button>
               </div>
+              <span>实验轮次</span>
               <output id="experiment-sequence-preview" aria-label="实验轮次"></output>
               <button type="button" class="btn btn-ghost" id="randomize-rounds-btn">随机顺序</button>
             </div>
@@ -653,20 +677,7 @@
             <span id="calib-status-label">未校准</span>
           </div>
           <button class="btn btn-primary flow-next" id="start-calib-btn" type="button">下一步</button>
-        </div>
-      </div>
 
-      <!-- 步骤2：选择图片并追踪 -->
-      <div class="home-card" id="card-track">
-        <div class="card-number" aria-hidden="true">02</div>
-        <div class="card-content">
-          <h3 class="card-title">选择图片并追踪</h3>
-
-          <input id="external-image-input" type="file" accept="image/*" class="hidden" />
-          <button class="btn btn-ghost btn-full" id="external-image-btn" type="button">载入外部图片</button>
-          <div id="image-gallery" class="image-gallery" aria-label="图片选择"></div>
-        </div>
-        <div class="card-footer">
           <div id="track-status-indicator" class="status-indicator status-pending">
             <span class="status-dot"></span>
             <span>请先完成校准</span>
@@ -675,28 +686,10 @@
         </div>
       </div>
 
-      <!-- 步骤3：数据回顾与存档 -->
-      <div class="home-card" id="card-data">
-        <div class="card-number" aria-hidden="true">03</div>
-        <div class="card-content">
-          <h3 class="card-title">数据回顾与存档</h3>
-          <div class="data-card-summary">
-            <div>
-              <span>当前参与者</span>
-              <strong id="home-participant-count">未选择</strong>
-            </div>
-            <div>
-              <span>追踪记录</span>
-              <strong id="home-run-count">0</strong>
-            </div>
-          </div>
-        </div>
-        <div class="card-footer">
-          <div class="card-actions">
-            <button class="btn btn-ghost" id="import-archive-home-btn">导入存档</button>
-            <button class="btn btn-primary" id="open-data-btn">打开回顾</button>
-          </div>
-        </div>
+      <div class="home-card" id="card-track">
+        <input id="external-image-input" type="file" accept="image/*" class="hidden" />
+        <div id="image-gallery" class="image-gallery" aria-label="图片选择"></div>
+        <button class="btn btn-ghost" id="external-image-btn" type="button">载入外部图片</button>
       </div>
     </div>
 

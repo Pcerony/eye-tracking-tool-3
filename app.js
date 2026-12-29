@@ -33,6 +33,7 @@ const I18N_TEXT = {
     '精度良好': 'Good accuracy',
     '误差较大，建议重新校准': 'High error. Recalibration recommended.',
     '确认精度并开始实验': 'Accept accuracy and start experiment',
+    '实验设置与追踪': 'Experiment Setup & Tracking',
     '起始标识': 'Starting sign',
     '请勿移动头部': 'Please keep your head still',
     '从现在开始，请勿移动头部，直到屏幕四周的黄色光带消失。': 'From now on, please do not move your head until the yellow border disappears.',
@@ -370,6 +371,7 @@ const I18N_TEXT = {
     '精度良好': '良好',
     '误差较大，建议重新校准': '誤差が大きいため、再調整を推奨します。',
     '确认精度并开始实验': '精度を確認して実験を開始',
+    '实验设置与追踪': '実験設定とトラッキング',
     '起始标识': '開始サイン',
     '请勿移动头部': '頭を動かさないでください',
     '从现在开始，请勿移动头部，直到屏幕四周的黄色光带消失。': 'これより、画面周囲の黄色い光が消えるまで頭を動かさないでください。',
@@ -1009,6 +1011,9 @@ const EL = {
   importArchiveHomeBtn:  $('import-archive-home-btn'),
   homeParticipantCount:  $('home-participant-count'),
   homeRunCount:          $('home-run-count'),
+  drawerRunBadge:        $('drawer-run-badge'),
+  drawerToggle:          $('toggle-data-drawer-btn'),
+  dataDrawer:            $('card-data'),
   startTrackBtn:         $('start-track-btn'),
   calibStatusIndicator:  $('calib-status-indicator'),
   calibStatusLabel:      $('calib-status-label'),
@@ -1701,6 +1706,7 @@ function updateHomeDataSummary() {
   const session = getCurrentHomeSession();
   EL.homeParticipantCount.textContent = session?.label || '未选择';
   EL.homeRunCount.textContent = getAllTrackingRuns().length;
+  EL.drawerRunBadge.textContent = EL.homeRunCount.textContent;
 }
 
 function findRunRecord(targetRun = State.currentReportRun) {
@@ -6778,6 +6784,10 @@ function bindEvents() {
   EL.startTrackBtn.addEventListener('click', startTracking);
 
   EL.openDataBtn.addEventListener('click', () => showDataScreen());
+  EL.drawerToggle.addEventListener('click', () => {
+    EL.dataDrawer.inert = !EL.dataDrawer.inert;
+    EL.drawerToggle.setAttribute('aria-expanded', String(!EL.dataDrawer.inert));
+  });
   EL.importArchiveHomeBtn.addEventListener('click', () => EL.importArchiveInput.click());
   EL.externalImageBtn?.addEventListener('click', () => EL.externalImageInput?.click());
   EL.externalImageInput?.addEventListener('change', event => loadExternalImage(event.target.files?.[0]));
