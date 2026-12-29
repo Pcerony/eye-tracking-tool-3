@@ -22,6 +22,17 @@ const I18N_TEXT = {
     '纸质模式': 'Paper Mode',
     '屏幕模式': 'Screen Mode',
     '随机顺序': 'Randomize Order',
+    '请选择摄像头': 'Select a camera',
+    '已选择：': 'Selected:',
+    '确认并继续': 'Confirm and continue',
+    '三点精度验证': '3-point accuracy check',
+    '注视亮点，每点按空格、Enter、0 或单击一次。': 'Look at each target. Press Space, Enter, 0 or click once per point.',
+    '等待视线信号': 'Waiting for gaze signal',
+    '精度验证结果': 'Accuracy results',
+    '平均误差': 'Mean error',
+    '精度良好': 'Good accuracy',
+    '误差较大，建议重新校准': 'High error. Recalibration recommended.',
+    '确认精度并开始实验': 'Accept accuracy and start experiment',
     '起始标识': 'Starting sign',
     '请勿移动头部': 'Please keep your head still',
     '从现在开始，请勿移动头部，直到屏幕四周的黄色光带消失。': 'From now on, please do not move your head until the yellow border disappears.',
@@ -348,6 +359,17 @@ const I18N_TEXT = {
     '纸质模式': '紙モード',
     '屏幕模式': '画面モード',
     '随机顺序': '順序をランダム化',
+    '请选择摄像头': 'カメラを選択してください',
+    '已选择：': '選択中：',
+    '确认并继续': '確認して次へ',
+    '三点精度验证': '3点精度チェック',
+    '注视亮点，每点按空格、Enter、0 或单击一次。': '光点を見て、各点でスペース、Enter、0 またはクリックで1回ずつ確定します。',
+    '等待视线信号': '視線を検出中',
+    '精度验证结果': '精度チェック結果',
+    '平均误差': '平均誤差',
+    '精度良好': '良好',
+    '误差较大，建议重新校准': '誤差が大きいため、再調整を推奨します。',
+    '确认精度并开始实验': '精度を確認して実験を開始',
     '起始标识': '開始サイン',
     '请勿移动头部': '頭を動かさないでください',
     '从现在开始，请勿移动头部，直到屏幕四周的黄色光带消失。': 'これより、画面周囲の黄色い光が消えるまで頭を動かさないでください。',
@@ -908,7 +930,7 @@ const State = {
   lastReportRunId: null,
   cameraDevices: [],
   selectedCameraDeviceId: '',
-  cameraSelectionRequired: false,
+  validation: null,
   activeCameraDeviceId: '',
   cameraSelectPreviewStreams: new Map(),
   gazePlaybackPlaying: false,
@@ -963,7 +985,7 @@ const EL = {
   reportScreen:    $('report-screen'),
 
   // 摄像头选择
-  cameraDeviceSelect: $('camera-device-select'),
+  validationResult: $('validation-result'),
   cameraPreviewGrid: $('camera-preview-grid'),
   cameraSelectStatus: $('camera-select-status'),
   cameraSelectContinueBtn: $('camera-select-continue-btn'),
@@ -2295,7 +2317,15 @@ function openCameraSelectStream(constraints, signal, onOpen) {
   return pending;
 }
 
+function clearValidation() {
+  State.validation = null;
+  EL.validationResult.classList.add('hidden');
+  EL.gazeCursor.classList.add('hidden');
+  EL.calibPointsContainer.replaceChildren();
+}
+
 function resetCameraFlow() {
+  clearValidation();
   cameraFlowGeneration++;
   stopCameraSelectPreview();
   stopCameraStream();
@@ -2318,7 +2348,7 @@ function returnHomeFromCameraFlow() {
 function returnToCameraSelect() {
   resetCameraFlow();
   void beginCameraSelectScreen();
-  EL.cameraDeviceSelect.focus();
+  EL.cameraRefreshBtn.focus();
 }
 
 function getCameraConstraints(deviceId = State.selectedCameraDeviceId) {
@@ -2337,25 +2367,13 @@ function formatCameraLabel(device, index) {
   return device.label || `摄像头 ${index + 1}`;
 }
 
-function populateCameraDeviceSelect() {
-  EL.cameraDeviceSelect.innerHTML = '';
-  State.cameraDevices.forEach((device, index) => {
-    const option = document.createElement('option');
-    option.value = device.deviceId;
-    option.textContent = formatCameraLabel(device, index);
-    EL.cameraDeviceSelect.appendChild(option);
-  });
-
-  if (!State.cameraDevices.some(device => device.deviceId === State.selectedCameraDeviceId)) {
-    State.selectedCameraDeviceId = State.cameraSelectionRequired ? '' : (State.cameraDevices[0]?.deviceId ?? '');
-  }
-  EL.cameraDeviceSelect.value = State.selectedCameraDeviceId;
-}
-
 function selectCameraDevice(deviceId) {
   if (State.cameraSelectContinuing) return;
-  State.selectedCameraDeviceId = deviceId;
-  EL.cameraDeviceSelect.value = deviceId;
+  const index = State.cameraDevices.findIndex(device => device.deviceId === deviceId);
+  State.selectedCameraDeviceId = index < 0 ? '' : deviceId;
+  EL.cameraSelectContinueBtn.disabled = index < 0;
+  $('camera-selection-label').textContent = index < 0 ? '请选择摄像头' : '已选择：';
+  $('camera-name').textContent = index < 0 ? '' : formatCameraLabel(State.cameraDevices[index], index);
   for (const tile of EL.cameraPreviewGrid.children) {
     tile.setAttribute('aria-pressed', String(tile.dataset.deviceId === deviceId));
   }
@@ -2376,7 +2394,8 @@ async function refreshCameraDevices() {
   const signal = cameraPreviewRequest.signal;
   EL.cameraPreviewGrid.replaceChildren();
   EL.cameraPreviewGrid.dataset.count = '0';
-  EL.cameraDeviceSelect.replaceChildren();
+  State.cameraDevices = [];
+  selectCameraDevice('');
   EL.cameraSelectStatus.textContent = '正在请求摄像头权限…';
 
   try {
@@ -2394,7 +2413,6 @@ async function refreshCameraDevices() {
       signal.throwIfAborted();
     }
     State.cameraDevices = devices.filter(device => device.deviceId);
-    populateCameraDeviceSelect();
 
     if (!State.cameraDevices.length) {
       EL.cameraSelectStatus.textContent = '未检测到可用摄像头';
@@ -2404,7 +2422,6 @@ async function refreshCameraDevices() {
     EL.cameraSelectStatus.textContent = `检测到 ${State.cameraDevices.length} 个摄像头`;
     const previews = State.cameraDevices.map((device, index) => createCameraPreviewTile(device, index));
     EL.cameraPreviewGrid.dataset.count = String(previews.length);
-    selectCameraDevice(State.selectedCameraDeviceId);
     await Promise.allSettled(previews.map(preview => startCameraSelectPreview(preview, signal)));
     return !signal.aborted;
   } catch (err) {
@@ -2524,7 +2541,12 @@ async function initIrisTracker(generation) {
 
       // 校准界面：实时视线光标
       if (calibrating) {
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
         moveCursor(EL.gazeCursor, x, y);
+        if (State.validation && !Number.isFinite(State.validation.mean)) {
+          if (!State.validation.gaze) EL.calibStatusText.textContent = '三点精度验证';
+          State.validation.gaze = { x, y, at: performance.now() };
+        }
       }
       // 追踪界面：视线光标 + 数据采集
       if (tracking) {
@@ -2550,6 +2572,7 @@ async function initIrisTracker(generation) {
       State.calibPoints = [];
       State.calibrationRecording = false;
       stopCameraStream();
+      clearValidation();
       resetTrackingAvailability();
       showError('眼动追踪引擎启动失败，请确认摄像头正常并重试。', String(error));
     });
@@ -2686,6 +2709,7 @@ async function recordIrisCalibrationSamples(point, pointIndex) {
 }
 
 async function confirmCurrentCalibrationPoint() {
+  if (State.validation) return confirmValidationPoint(State.validation);
   await recordCalibrationPoint(State.currentCalibIndex);
 }
 
@@ -2780,7 +2804,6 @@ function updateCalibProgress() {
 async function onCalibrationComplete() {
   if (!isCalibrationScreenActive() || State.calibPoints.length !== CALIB_POSITIONS.length
       || !State.calibPoints.every(point => point.done)) return;
-  const mode = State.experimentMode;
   EL.calibStatusText.textContent = '校准完成！';
   EL.calibProgressFill.style.background = 'linear-gradient(90deg, #d3ad3f, #b9c64b, #83963a)';
 
@@ -2791,6 +2814,65 @@ async function onCalibrationComplete() {
     showError('校准范围不足，请重新校准。', String(error));
     return;
   }
+  State.calibPoints = [];
+  const plane = State.experimentMode === 'screen'
+    ? { left: 0, top: 0, width: innerWidth, height: innerHeight }
+    : State.currentA4Plane;
+  State.validation = {
+    targets: [[0.25, 0.32], [0.75, 0.32], [0.5, 0.72]]
+      .map(([x, y]) => a4ToVirtualScreen({ x, y }, plane)),
+    errors: [],
+  };
+  EL.calibScreen.querySelector('.calib-hint').textContent = '注视亮点，每点按空格、Enter、0 或单击一次。';
+  showValidationPoint(State.validation);
+}
+
+function showValidationPoint(check) {
+  const index = check.errors.length;
+  const target = check.targets[index];
+  EL.calibProgressPct.textContent = (index + 1) + ' / 3';
+  EL.calibProgressFill.style.width = (index / 3 * 100) + '%';
+  EL.calibStatusText.textContent = '三点精度验证';
+  check.gaze = null;
+  const point = document.createElement('div');
+  point.className = 'calib-point current';
+  point.style.left = target.x + 'px';
+  point.style.top = target.y + 'px';
+  point.innerHTML = '<div class="calib-point-ring"></div><div class="calib-point-dot"></div>';
+  EL.calibPointsContainer.replaceChildren(point);
+}
+
+function confirmValidationPoint(check) {
+  if (check.errors.length === check.targets.length) return;
+  const gaze = check.gaze;
+  if (!gaze || performance.now() - gaze.at > 250) {
+    check.gaze = null;
+    EL.calibStatusText.textContent = '等待视线信号';
+    return;
+  }
+  const target = check.targets[check.errors.length];
+  check.errors.push(Math.hypot(gaze.x - target.x, gaze.y - target.y));
+  if (check.errors.length < check.targets.length) return showValidationPoint(check);
+
+  check.mean = check.errors.reduce((sum, error) => sum + error, 0) / check.errors.length;
+  EL.calibPointsContainer.replaceChildren();
+  EL.calibProgressFill.style.width = '100%';
+  EL.calibScreen.querySelector('.calib-hint').textContent = '';
+  $('validation-error').textContent = check.mean.toFixed(1) + ' px';
+  // Operator guidance only, not a rejection criterion.
+  const high = check.mean > 100;
+  $('validation-quality').textContent = high ? '误差较大，建议重新校准' : '精度良好';
+  $('validation-quality').classList.toggle('high', high);
+  EL.validationResult.classList.remove('hidden');
+  $('validation-title').setAttribute('tabindex', '-1');
+  $('validation-title').focus();
+}
+
+async function acceptValidation() {
+  const validationErrorPx = State.validation?.mean;
+  if (!isCalibrationScreenActive() || !Number.isFinite(validationErrorPx)) return;
+  clearValidation();
+  const mode = State.experimentMode;
   const session = State.calibrationSession;
   const completed = getCompletedRounds().size;
   const continuing = session?.label === EL.participantIdInput.value.trim() &&
@@ -2799,7 +2881,7 @@ async function onCalibrationComplete() {
   else if (mode === 'paper') session.a4Plane = { ...State.currentA4Plane };
   const { cvErrorX, cvErrorY, lambdaX, lambdaY, weightsX, weightsY } = irisTracker.model;
   State.calibrationSession.calibrationQuality = {
-    engine: 'v4-iris-linear',
+    engine: 'v4-iris-linear', validationErrorPx,
     cvErrorX, cvErrorY, lambdaX, lambdaY, weightsX, weightsY,
     sampleCount: irisTracker.samples.length,
   };
@@ -2861,17 +2943,11 @@ function selectImage(id, mode = State.experimentMode, { preserveRoundOrder = fal
 const galleryMoves = new WeakMap();
 
 function createImageThumb(image, isBuiltin) {
-  const item = document.createElement('div');
+  const item = document.createElement('button');
+  item.type = 'button';
   item.className = isBuiltin ? 'image-thumb builtin-image-thumb' : 'image-thumb';
   item.dataset.imageId = image.id;
-  item.tabIndex = 0;
-  item.setAttribute('role', 'button');
   item.addEventListener('click', () => selectImage(image.id));
-  item.addEventListener('keydown', event => {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    selectImage(image.id);
-  });
 
   const img = document.createElement('img');
   img.src = image.src;
@@ -2903,6 +2979,7 @@ function renderImageGallery() {
   const rounds = getActiveExperimentRounds();
   const roundPositions = new Map(rounds.map((round, index) => [round.imageId, index]));
   const completed = getCompletedRounds();
+  const galleryLocked = !isCalibrationValid() || State.isTracking || trackingStopping;
   const images = [...State.uploadedImages].sort((a, b) =>
     (roundPositions.get(a.id) ?? rounds.length) - (roundPositions.get(b.id) ?? rounds.length));
   const items = images.map(image =>
@@ -2927,6 +3004,7 @@ function renderImageGallery() {
   });
   items.forEach((item, index) => {
     const image = images[index];
+    item.disabled = galleryLocked || (completed.size > 0 && roundPositions.has(image.id));
     const selected = image.id === State.selectedImageId;
     item.classList.toggle('selected', selected);
     item.setAttribute('aria-pressed', String(selected));
@@ -3023,25 +3101,12 @@ async function beginCameraSelectScreen() {
 
 async function reselectRoundCamera() {
   resetCameraFlow();
-  State.cameraSelectionRequired = true;
-  State.selectedCameraDeviceId = '';
-  EL.cameraDeviceSelect.value = '';
   await beginCameraSelectScreen();
 }
 
-function handleCameraDeviceChange() {
-  selectCameraDevice(EL.cameraDeviceSelect.value);
-}
-
 async function handleCameraSelectContinue() {
-  if (State.cameraSelectContinuing) return;
-  State.selectedCameraDeviceId = EL.cameraDeviceSelect.value;
-  if (!State.selectedCameraDeviceId) {
-    alert('请先选择一个摄像头。');
-    return;
-  }
-
-  State.cameraSelectionRequired = false;
+  if (State.cameraSelectContinuing || !State.selectedCameraDeviceId) return;
+  EL.cameraSelectContinueBtn.disabled = true;
   State.cameraSelectContinuing = true;
   const generation = cameraFlowGeneration;
   try {
@@ -3057,7 +3122,10 @@ async function handleCameraSelectContinue() {
       showHeadStillStartModal();
     }
   } finally {
-    if (generation === cameraFlowGeneration) State.cameraSelectContinuing = false;
+    if (generation === cameraFlowGeneration) {
+      State.cameraSelectContinuing = false;
+      EL.cameraSelectContinueBtn.disabled = !State.selectedCameraDeviceId;
+    }
   }
 }
 
@@ -3082,6 +3150,8 @@ function confirmHeadStillStart() {
 async function beginCalibrationScreen() {
   if (State.calibrationScreenStarting) return;
   State.calibrationScreenStarting = true;
+  clearValidation();
+  updateHeadStillPerimeter();
   try {
     State.calibrationDone = false;
     State.calibPoints = [];
@@ -6692,7 +6762,8 @@ function bindEvents() {
     }
   });
   EL.startCalibBtn.addEventListener('click', startCalibrationFromHome);
-  EL.cameraDeviceSelect.addEventListener('change', handleCameraDeviceChange);
+  $('validation-retry').addEventListener('click', beginCalibrationScreen);
+  $('validation-accept').addEventListener('click', acceptValidation);
   EL.cameraRefreshBtn.addEventListener('click', refreshCameraDevices);
   EL.cameraSelectContinueBtn.addEventListener('click', handleCameraSelectContinue);
   EL.cameraSelectBackBtn.addEventListener('click', returnHomeFromCameraFlow);

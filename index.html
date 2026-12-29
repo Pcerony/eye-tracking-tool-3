@@ -99,14 +99,6 @@
     </header>
 
     <div class="camera-select-layout">
-      <section class="camera-select-panel">
-        <label class="camera-device-field" for="camera-device-select">
-          <span>视频输入设备</span>
-          <select id="camera-device-select"></select>
-        </label>
-        <button class="btn btn-secondary" id="camera-refresh-btn">刷新列表</button>
-      </section>
-
       <div class="camera-select-preview">
         <div id="camera-preview-grid" class="camera-preview-grid" data-count="0"></div>
       </div>
@@ -114,7 +106,9 @@
 
     <div class="camera-select-footer">
       <button class="btn btn-ghost" id="camera-select-back-btn" type="button">返回上一步</button>
-      <button class="btn btn-primary flow-next" id="camera-select-continue-btn" type="button">下一步</button>
+      <button class="btn btn-secondary" id="camera-refresh-btn">刷新列表</button>
+      <div id="camera-selection" role="status"><span id="camera-selection-label"></span> <bdi id="camera-name"></bdi></div>
+      <button class="btn btn-primary flow-next" id="camera-select-continue-btn" type="button" disabled>确认并继续</button>
     </div>
   </div>
 </div>
@@ -171,6 +165,17 @@
   <div id="calibration-points-container">
     <!-- 点通过 JS 动态生成 -->
   </div>
+
+  <section id="validation-result" class="hidden" aria-labelledby="validation-title">
+    <h2 id="validation-title">精度验证结果</h2>
+    <p>平均误差</p>
+    <strong id="validation-error"></strong>
+    <p id="validation-quality"></p>
+    <div>
+      <button class="btn btn-secondary" id="validation-retry">重新校准</button>
+      <button class="btn btn-primary" id="validation-accept">确认精度并开始实验</button>
+    </div>
+  </section>
 
   <!-- 实时视线光标 -->
   <div id="gaze-cursor" class="hidden"></div>

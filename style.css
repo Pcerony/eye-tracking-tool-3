@@ -141,10 +141,11 @@ select:focus-visible {
 }
 
 :is(.experiment-modes, .experiment-signs) button + button { border-left: 1px solid var(--border); }
-:is(.experiment-modes, .experiment-signs) button:hover { color: var(--brand-forest); }
+:is(.experiment-modes, .experiment-signs) button:hover:not(:disabled):not([aria-pressed="true"]) { color: var(--brand-forest); }
 :is(.experiment-modes, .experiment-signs) button[aria-pressed="true"] {
-  background: var(--brand-gradient) bottom / 100% 2px no-repeat, var(--botanical-wash), var(--surface);
-  color: var(--brand-forest);
+  background: var(--brand-forest);
+  color: #fff;
+  font-weight: 800;
 }
 
 .experiment-signs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -163,13 +164,13 @@ select:focus-visible {
 
 #randomize-rounds-btn {
   min-height: 34px;
-  justify-content: flex-start;
+  justify-content: center;
   width: 100%;
   border: none;
   border-top: 1px solid var(--border);
   border-radius: 0;
   padding: 14px 28px;
-  text-align: left;
+  text-align: center;
   font-size: 12px;
 }
 
@@ -267,6 +268,8 @@ select:focus-visible {
 }
 
 .btn-full {
+  justify-content: center;
+  text-align: center;
   width: 100%;
   min-height: 46px;
   font-size: 15px;
@@ -728,7 +731,6 @@ dialog[open],
 }
 
 .participant-field input,
-#camera-device-select,
 .viz-time-group input {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
@@ -745,7 +747,6 @@ dialog[open],
 }
 
 .participant-field input:focus,
-#camera-device-select:focus,
 .viz-time-group input:focus {
   border-color: var(--brand-forest);
   outline: 2px solid var(--brand-olive);
@@ -875,7 +876,8 @@ dialog[open],
 
 #external-image-btn {
   display: flex;
-  justify-content: flex-start;
+  justify-content: center;
+  text-align: center;
   width: 100%;
   padding: 14px 28px;
   border: none;
@@ -895,7 +897,19 @@ dialog[open],
   border-bottom: 1px solid var(--border);
 }
 
+#card-calibrate button:disabled,
+#card-track button:disabled,
+#camera-select-continue-btn:disabled {
+  opacity: .48;
+  cursor: not-allowed;
+  transform: none;
+  filter: none;
+}
+
 .image-thumb {
+  padding: 0;
+  font: inherit;
+  width: 100%;
   position: relative;
   overflow: hidden;
   aspect-ratio: 297 / 210;
@@ -909,9 +923,9 @@ dialog[open],
 
 .image-thumb:nth-child(odd) { border-right: 1px solid var(--border); }
 .image-thumb:nth-child(n + 3) { border-top: 1px solid var(--border); }
-.image-thumb:hover .image-thumb-name { background: var(--bg-soft); }
+.image-thumb:not(:disabled):hover .image-thumb-name { background: var(--bg-soft); }
 
-.image-thumb:hover { filter: brightness(1.035); }
+.image-thumb:not(:disabled):hover { filter: brightness(1.035); }
 .image-thumb.selected { filter: brightness(1.02); }
 
 .image-thumb::after {
@@ -926,7 +940,7 @@ dialog[open],
   pointer-events: none;
 }
 
-.image-thumb:hover::after { opacity: 0.45; }
+.image-thumb:not(:disabled):hover::after { opacity: 0.45; }
 .image-thumb.selected::after { opacity: 1; }
 
 .image-thumb.selected .image-thumb-name::before {
@@ -1081,41 +1095,18 @@ dialog[open],
 
 .camera-select-layout {
   display: grid;
-  grid-template-columns: minmax(260px, 360px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 0;
   min-height: 0;
 }
 
-.camera-select-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  padding: 0;
-  border-right: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-}
-
-.camera-device-field {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  padding: 16px 28px;
-  border-bottom: 1px solid var(--border);
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 750;
-}
-
-#camera-device-select {
-  width: 100%;
-  min-height: 42px;
-  margin-top: 8px;
-  padding: 0 12px;
-  color: var(--text-primary);
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
+#camera-selection {
+  flex: 1;
+  align-self: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--brand-forest);
+  font-weight: 700;
 }
 
 .camera-select-preview,
@@ -1487,6 +1478,27 @@ dialog[open],
 
 .calib-point.done .calib-check { opacity: 1; }
 
+#validation-result {
+  position: fixed;
+  z-index: 20;
+  top: 55%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(480px, 94%);
+  max-height: 76vh;
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 24px;
+  text-align: center;
+}
+#validation-result p { margin: 12px 0; }
+#validation-error { font-size: 32px; }
+#validation-quality { color: var(--brand-forest); font-weight: 700; }
+#validation-quality.high { color: #a33816; }
+#validation-result > div { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
+
 #gaze-cursor {
   position: fixed;
   z-index: 600;
@@ -1754,7 +1766,7 @@ dialog[open],
 }
 
 #report-screen .report-title {
-  font-size: 18px;
+  font-size: 20px;
 }
 
 #report-screen .report-primary-actions .btn {
@@ -1786,12 +1798,17 @@ dialog[open],
   padding: 5px 12px;
   border-block: 1px solid var(--border);
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 
+#report-screen :is(.report-mode-tab, .data-item-title, .participant-list, .run-list,
+    .viz-control-group label, .viz-control-group input, .viz-control-group select,
+    .viz-control-group .btn, #viz-range-status) { font-size: 14px; }
+
+#report-screen .data-item-meta,
 #report-screen .data-panel-note {
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.45;
 }
 
@@ -2801,7 +2818,7 @@ dialog[open],
   #report-screen .stat-card { gap: 8px; padding: 8px 12px; }
   #report-screen .stat-card:nth-child(2n) { border-right: 0; }
   #report-screen .stat-icon { width: 32px; height: 32px; }
-  #report-screen .stat-value { font-size: 16px; }
+  #report-screen .stat-value { font-size: 19px; }
 
   .report-single-layout .report-viz {
     display: grid;
@@ -2879,15 +2896,8 @@ dialog[open],
     max-width: 100%;
   }
 
-  .camera-select-layout {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-
-  .camera-select-panel {
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-  }
+  #camera-select-screen .camera-select-footer { flex-wrap: wrap; }
+  #camera-selection { order: -1; flex-basis: 100%; }
 
   .camera-select-header,
   .camera-adjust-header,
